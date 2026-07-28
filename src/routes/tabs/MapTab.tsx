@@ -60,6 +60,7 @@ import TripMap from '../../components/map/TripMap'
 import MapTopBar from '../../components/map/MapTopBar'
 import DayTabs from '../../components/map/DayTabs'
 import DaySidebar from '../../components/map/DaySidebar'
+import HoursSync from '../../components/map/HoursSync'
 import MarkerPopup from '../../components/map/MarkerPopup'
 import BookmarkListSheet from '../../components/map/BookmarkListSheet'
 import BookmarkDetailSheet from '../../components/map/BookmarkDetailSheet'
@@ -889,6 +890,11 @@ export default function MapTab() {
         </div>
       )}
       <APIProvider apiKey={env.googleMapsApiKey} language="zh-TW" region="TW">
+        {/* 背景補抓當天項目的營業時間快照（功能 8）；需在 APIProvider 內 */}
+        <HoursSync
+          items={dayItems}
+          onUpdated={(u) => setItems((its) => its.map((i) => (i.id === u.id ? u : i)))}
+        />
         {/* DnD 同時包住 DayTabs（放置目標）與 DaySidebar（拖拉來源），故置於雙欄之上 */}
         <DndContext
           sensors={sensors}

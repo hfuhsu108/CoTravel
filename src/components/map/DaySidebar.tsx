@@ -164,7 +164,7 @@ export default function DaySidebar({
                           n={numberOf.get(it.id) ?? 0}
                           selected={selectedItemId === it.id}
                           eff={schedule?.get(it.id)}
-                          hasWarning={(warningsByItem?.get(it.id)?.length ?? 0) > 0}
+                          warnings={warningsByItem?.get(it.id)}
                           onSelect={() => onSelectItem(it)}
                         />
                       )}

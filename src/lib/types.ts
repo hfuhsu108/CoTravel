@@ -56,6 +56,18 @@ export interface Day {
   created_at: string
 }
 
+// 營業時間快照（存於 items.opening_hours）。day 為 0=Sunday（同 JS getDay()、同 Places API (New)）。
+// 存整週而非「今天」的字串：行程頁要判斷的是「造訪那天」是否營業，且離線也要能判斷。
+export interface OpeningPeriod {
+  open: { day: number; hour: number; minute: number }
+  close: { day: number; hour: number; minute: number } | null // null = 該段不打烊（24 小時營業）
+}
+
+export interface StoredOpeningHours {
+  descs: string[] // weekdayDescriptions 原文（顯示用；Monday 起算）
+  periods: OpeningPeriod[]
+}
+
 export interface Item {
   id: string
   trip_id: string
@@ -76,6 +88,8 @@ export interface Item {
   alias: string | null // 自定義別名（顯示用；空則用 name）
   stay_minutes: number | null // 停留分鐘（三時間：抵達=scheduled_time、離開=抵達+停留）
   departure_time: string | null // 離開時間 'HH:MM[:SS]'（三時間；只存手動值，跨站串接於前端推算）
+  opening_hours: StoredOpeningHours | null // 整週營業時間快照（null = 沒抓到/該地點無資料 → 一律不警告）
+  hours_fetched_at: string | null // ISO timestamptz；超過 7 天由地圖分頁背景重抓
   lodging_id: string | null // 非 null＝住宿項目（住宿刪除時連帶清）
   lodging_auto: boolean // 住宿自動產生的頭/尾（手動複製本=false）
   order_index: number // 同一天內排序
@@ -184,24 +198,29 @@ export interface Document {
   created_at: string
 }
 
-// ---- 行李清單（階段 5；對應 docs/03 的 packing_items） ----
+// ---- 清單（對應 docs/03 的 checklists / checklist_items） ----
+// 行李清單的後繼：可建多張（行李、伴手禮、必完成…），一律兩人共同編輯。
 
-export interface PackingItem {
+export interface Checklist {
   id: string
   trip_id: string
-  owner_user_id: string // 誰的行李（RLS：只有本人能寫）
-  name: string
-  category_id: string | null // → packing_categories.id；null = 未分類
-  is_packed: boolean
+  title: string
+  sort_order: number
+  created_by: string | null
   created_at: string
 }
 
-// 行李分類（各自管理；對應 packing_categories）。RLS：成員可讀、只有本人能寫。
-export interface PackingCategory {
+// item = 可勾選項目（可縮排一層）；heading = 小標題（不可勾、不縮排）
+export type ChecklistItemKind = 'item' | 'heading'
+
+export interface ChecklistItem {
   id: string
+  checklist_id: string
   trip_id: string
-  owner_user_id: string
-  name: string
+  kind: ChecklistItemKind
+  text: string
+  indent: number // 0 | 1（僅 item 使用）
+  is_checked: boolean
   sort_order: number
   created_at: string
 }

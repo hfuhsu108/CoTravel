@@ -9,13 +9,13 @@ interface PlaceCardProps {
   n: number // 站序（當天定點編號）
   selected: boolean
   eff?: EffTime // 有效時間（抵達/離開；推算值以淡色顯示）
-  hasWarning?: boolean // 有時間防呆提醒
+  warnings?: string[] // 時間防呆提醒（含營業時間外/公休）；卡片直接顯示第一則
   onSelect: () => void
 }
 
 // 定點卡（畫面 2 PlaceCard）：縮圖＋編號徽章、名稱、造訪時間 chip、清單 chip。
 // 時間顯示有效「抵達–離開」（功能 4）；推算值（非手填）以淡色區隔。
-export default function PlaceCard({ item, n, selected, eff, hasWarning, onSelect }: PlaceCardProps) {
+export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }: PlaceCardProps) {
   // 時間 chip：依「使用者實際手填了什麼」決定格式——抵達+離開→「10:00-11:00」；
   // 僅抵達→「10:00 抵達」；僅離開→「11:00 離開」。推算值（純串接、非手填）以淡色區隔。
   const A = eff?.arrival ?? null
@@ -90,9 +90,15 @@ export default function PlaceCard({ item, n, selected, eff, hasWarning, onSelect
               <Icon name="bed" size={12} /> 住宿
             </span>
           )}
-          {hasWarning && (
-            <span className="rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-[#b9762a]">
-              提醒
+          {/* 提醒直接顯示內容（不只一顆 chip），多則加「+N」；完整清單在詳情頁 */}
+          {warnings && warnings.length > 0 && (
+            <span
+              className="flex items-center gap-1 rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-[#b9762a]"
+              title={warnings.join('\n')}
+            >
+              <Icon name="warn" size={11} />
+              {warnings[0]}
+              {warnings.length > 1 ? ` +${warnings.length - 1}` : ''}
             </span>
           )}
           {item.tags.map((t) => (

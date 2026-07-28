@@ -7,7 +7,7 @@ import TripList from './routes/TripList'
 import TripMain from './routes/TripMain'
 import MapTab from './routes/tabs/MapTab'
 import DocsTab from './routes/tabs/DocsTab'
-import PackingTab from './routes/tabs/PackingTab'
+import ChecklistsTab from './routes/tabs/ChecklistsTab'
 import SettingsTab from './routes/tabs/SettingsTab'
 
 // App 外殼：以 AuthProvider 包裹全站。
@@ -51,7 +51,9 @@ export const router = createHashRouter([
               { index: true, element: <Navigate to="map" replace /> },
               { path: 'map', element: <MapTab /> },
               { path: 'docs', element: <DocsTab /> },
-              { path: 'packing', element: <PackingTab /> },
+              { path: 'lists', element: <ChecklistsTab /> },
+              // 舊路徑：已安裝的 PWA 捷徑/書籤可能還指向 packing
+              { path: 'packing', element: <Navigate to="../lists" replace /> },
               { path: 'settings', element: <SettingsTab /> },
             ],
           },

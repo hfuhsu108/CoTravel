@@ -206,6 +206,8 @@ export type ItemPatch = Partial<
     | 'tags'
     | 'is_bookmarked'
     | 'photo_url'
+    | 'opening_hours'
+    | 'hours_fetched_at'
   >
 >
 

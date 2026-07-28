@@ -24,8 +24,8 @@ export type TableKey =
   | 'transports'
   | 'lodgings'
   | 'documents'
-  | 'packing_items'
-  | 'packing_categories'
+  | 'checklists'
+  | 'checklist_items'
   | 'bookmark_lists'
   | 'reminders'
 
@@ -35,8 +35,8 @@ const TABLE_KEYS: TableKey[] = [
   'transports',
   'lodgings',
   'documents',
-  'packing_items',
-  'packing_categories',
+  'checklists',
+  'checklist_items',
   'bookmark_lists',
   'reminders',
 ]
@@ -47,8 +47,8 @@ const ZERO_TICKS: Record<TableKey, number> = {
   transports: 0,
   lodgings: 0,
   documents: 0,
-  packing_items: 0,
-  packing_categories: 0,
+  checklists: 0,
+  checklist_items: 0,
   bookmark_lists: 0,
   reminders: 0,
 }

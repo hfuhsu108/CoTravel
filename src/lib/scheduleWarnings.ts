@@ -1,8 +1,64 @@
 // 時間防呆（功能 8）：全部軟性警告（warning + allow），不擋存檔。依推算後的有效時間判斷。
-// 營業時間外另在 PlaceDetail 以即時抓的營業時間判斷（不在此，因 hours 未存 DB）。
-import type { Item, Transport } from './types'
+// 含營業時間外／公休判斷——依 items.opening_hours 快照與「造訪那天」的星期判斷
+// （早期版本在 PlaceDetail 用即時抓的「今日營業」判斷，看未來某天時會拿錯天）。
+import type { Item, OpeningPeriod, StoredOpeningHours, Transport } from './types'
 import { formatMin, type EffTime } from './schedule'
 import { tzOffsetMinutes } from './time'
+
+const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六']
+
+// 'YYYY-MM-DD' → 週幾（0=Sunday）。逐段拆解建構，避免 new Date('YYYY-MM-DD') 以 UTC 解析而差一天
+function weekdayOf(date: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  if (!m) return null
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay()
+}
+
+// 某一天的營業區間（相對該日 00:00 的分鐘；跨夜營業結束值會 >1440，前一日跨夜進來則起始為負）
+function intervalsForDay(periods: OpeningPeriod[], day: number): [number, number][] {
+  const out: [number, number][] = []
+  for (const p of periods) {
+    const openMin = p.open.hour * 60 + p.open.minute
+    if (p.close == null) {
+      // 該段不打烊：僅當天有開才視為整天開放
+      if (p.open.day === day) out.push([openMin, 1440])
+      continue
+    }
+    const closeMin = p.close.hour * 60 + p.close.minute
+    const dayDiff = (p.close.day - p.open.day + 7) % 7
+    if (p.open.day === day) {
+      out.push([openMin, closeMin + dayDiff * 1440])
+    } else if (p.close.day === day && closeMin > 0) {
+      // 前一天營業跨夜延伸到本日凌晨
+      out.push([openMin - dayDiff * 1440, closeMin])
+    }
+  }
+  return out
+}
+
+// 造訪日的營業狀況警告（快照為 null＝沒抓到/無資料 → 一律不警告，寧可少報不誤報）
+export function openingWarning(
+  hours: StoredOpeningHours | null,
+  dayDate: string | null | undefined,
+  arrivalMin: number | null,
+): string | null {
+  if (!hours || hours.periods.length === 0 || !dayDate) return null
+  // 24 小時營業：單一 period 且無關店時刻
+  if (hours.periods.length === 1 && hours.periods[0].close == null) return null
+  const day = weekdayOf(dayDate)
+  if (day == null) return null
+
+  const intervals = intervalsForDay(hours.periods, day)
+  if (intervals.length === 0) return `造訪日（週${WEEKDAY_ZH[day]}）可能公休`
+  if (arrivalMin == null) return null
+
+  const a = ((arrivalMin % 1440) + 1440) % 1440
+  for (const [s, e] of intervals) {
+    if (a >= s && a <= e) return null
+    if (a + 1440 >= s && a + 1440 <= e) return null // 深夜抵達對應跨夜營業區間
+  }
+  return '造訪時間可能在營業時間外'
+}
 
 export function computeDayWarnings(
   ordered: Item[],
@@ -34,6 +90,11 @@ export function computeDayWarnings(
   for (let i = 0; i < ordered.length; i++) {
     const it = ordered[i]
     const eff = schedule.get(it.id)
+
+    // 營業時間外／公休：依造訪那天的星期判斷（公休不需抵達時間也要報）
+    const oWarn = openingWarning(it.opening_hours, dayDate, eff?.arrival ?? null)
+    if (oWarn) add(it.id, oWarn)
+
     if (!eff) continue
 
     // 同站矛盾

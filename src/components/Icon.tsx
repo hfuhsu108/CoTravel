@@ -78,6 +78,12 @@ import {
   faBinoculars,
   faFlag,
   faCompass,
+  faTriangleExclamation,
+  faListCheck,
+  faIndent,
+  faOutdent,
+  faCopy,
+  faHeading,
 } from '@fortawesome/free-solid-svg-icons'
 import { faHeart as faHeartReg, faStar as faStarReg } from '@fortawesome/free-regular-svg-icons'
 import { faGoogle } from '@fortawesome/free-brands-svg-icons'
@@ -102,6 +108,12 @@ const ICONS = {
   chevD: { solid: faChevronDown },
   star: { solid: faStar, regular: faStarReg },
   clock: { solid: faClock },
+  warn: { solid: faTriangleExclamation },
+  checklist: { solid: faListCheck },
+  indent: { solid: faIndent },
+  outdent: { solid: faOutdent },
+  copy: { solid: faCopy },
+  heading: { solid: faHeading },
   pin: { solid: faLocationDot },
   walk: { solid: faPersonWalking },
   train: { solid: faTrainSubway },

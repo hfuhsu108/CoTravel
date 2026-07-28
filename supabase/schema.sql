@@ -104,6 +104,8 @@ create table if not exists items (
   alias text,                                    -- 自定義別名（顯示用；空則用 name）
   stay_minutes int,                              -- 停留分鐘（三時間：抵達=scheduled_time、離開=抵達+停留）
   departure_time time,                           -- 離開時間（三時間）
+  opening_hours jsonb,                           -- 整週營業時間快照（Places API 抓；行程頁離線也能判斷公休/營業時間外）
+  hours_fetched_at timestamptz,                  -- 上次抓營業時間的時刻（超過 7 天才重抓）
   lodging_auto boolean not null default false,   -- 住宿項目是否為自動產生的頭/尾（手動複製本=false，住宿編輯重產生時不刪）
   order_index int not null default 0,
   notes text,
@@ -118,6 +120,9 @@ alter table items add column if not exists timezone text;  -- 功能 5：地點�
 alter table items add column if not exists alias text;
 alter table items add column if not exists stay_minutes int;
 alter table items add column if not exists departure_time time;
+-- 營業時間快照：判斷改在行程頁做（不再只靠詳情頁即時抓），離線與「看未來某天」都要能判斷
+alter table items add column if not exists opening_hours jsonb;
+alter table items add column if not exists hours_fetched_at timestamptz;
 alter table items add column if not exists lodging_auto boolean not null default false;
 do $$
 begin
@@ -270,16 +275,8 @@ create table if not exists lodgings (
 -- 自動產生的住宿項目掛在 lodgings 下，住宿刪除時連帶清掉。items 表先於 lodgings 建立，故以 alter 補欄。
 alter table items add column if not exists lodging_id uuid references lodgings(id) on delete cascade;
 
--- 行李清單（依個人分）
-create table if not exists packing_items (
-  id uuid primary key default gen_random_uuid(),
-  trip_id uuid references trips(id) on delete cascade,
-  owner_user_id uuid references auth.users(id) on delete cascade,
-  name text not null,
-  category text,
-  is_packed boolean default false,
-  created_at timestamptz default now()
-);
+-- 行李清單已升級為通用「清單」（checklists / checklist_items），見第 9 段。
+-- 舊表 packing_items / packing_categories 由第 9 段遷移後刪除，故此處不再建立。
 
 -- 改動紀錄（給「對方改動通知」用）
 create table if not exists activity_log (
@@ -524,7 +521,6 @@ alter table lodgings        enable row level security;
 alter table documents       enable row level security;
 alter table document_items      enable row level security;
 alter table document_transports enable row level security;
-alter table packing_items   enable row level security;
 alter table activity_log    enable row level security;
 
 -- profiles：本人或同趟夥伴可讀；本人可寫（夥伴資料唯讀）
@@ -608,15 +604,7 @@ create policy "members rw area_candidates" on area_candidates
     exists (select 1 from items i where i.id = area_candidates.item_id and is_trip_member(i.trip_id))
   );
 
--- packing_items：成員互看；本人或旅程發起人可寫（發起人可代編旅伴清單）
-drop policy if exists "members read packing" on packing_items;
-create policy "members read packing" on packing_items
-  for select using (is_trip_member(trip_id));
-drop policy if exists "owner write packing" on packing_items;
-drop policy if exists "owner or creator write packing" on packing_items;
-create policy "owner or creator write packing" on packing_items
-  for all using (owner_user_id = auth.uid() or is_trip_creator(trip_id))
-  with check (owner_user_id = auth.uid() or is_trip_creator(trip_id));
+-- 清單（checklists / checklist_items）的 RLS 見第 9 段（與建表同段，便於整段理解）。
 
 -- activity_log：成員可讀；只能以自己名義寫入
 drop policy if exists "members read activity" on activity_log;
@@ -667,7 +655,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach t in array array['items','area_candidates','transports','lodgings','documents','packing_items','activity_log'] loop
+  foreach t in array array['items','area_candidates','transports','lodgings','documents','activity_log'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
@@ -707,70 +695,13 @@ from items i, unnest(i.tags) as tag
 where tag is not null and length(trim(tag)) > 0
 on conflict (trip_id, name) do nothing;
 
--- 8b. 行李分類（各自管理）
-create table if not exists packing_categories (
-  id uuid primary key default gen_random_uuid(),
-  trip_id uuid references trips(id) on delete cascade,
-  owner_user_id uuid references auth.users(id) on delete cascade,
-  name text not null,
-  sort_order int not null default 0,
-  created_at timestamptz default now(),
-  unique (trip_id, owner_user_id, name)
-);
-alter table packing_categories enable row level security;
--- 成員互看（看夥伴清單分組要讀得到其分類名）；只能改自己的
-drop policy if exists "members read packing_categories" on packing_categories;
-create policy "members read packing_categories" on packing_categories
-  for select using (is_trip_member(trip_id));
-drop policy if exists "owner write packing_categories" on packing_categories;
-create policy "owner write packing_categories" on packing_categories
-  for all using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
+-- 8b.（已移除）行李分類 packing_categories：行李清單已升級為通用清單，見第 9 段。
 
--- packing_items：category 文字 → FK category_id（先加欄、回填、再清舊欄）
-alter table packing_items add column if not exists category_id uuid references packing_categories(id) on delete set null;
-
--- 種子化每個 (trip, owner) 的預設分類（僅在該 owner 於該趟尚無任何分類時）
-insert into packing_categories (trip_id, owner_user_id, name, sort_order)
-select t.trip_id, t.owner_user_id, d.name, d.ord
-from (select distinct trip_id, owner_user_id from packing_items) t
-cross join (values ('證件',0),('電子產品',1),('盥洗',2),('衣物',3),('其他',4)) as d(name, ord)
-where not exists (
-  select 1 from packing_categories pc
-  where pc.trip_id = t.trip_id and pc.owner_user_id = t.owner_user_id
-)
-on conflict (trip_id, owner_user_id, name) do nothing;
-
--- 既有 category 文字回填 category_id（含非預設的自訂分類），完成後移除舊欄
-do $$
-begin
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema='public' and table_name='packing_items' and column_name='category'
-  ) then
-    insert into packing_categories (trip_id, owner_user_id, name)
-    select distinct pi.trip_id, pi.owner_user_id, trim(pi.category)
-    from packing_items pi
-    where pi.category is not null and length(trim(pi.category)) > 0
-    on conflict (trip_id, owner_user_id, name) do nothing;
-
-    update packing_items pi
-    set category_id = pc.id
-    from packing_categories pc
-    where pi.category_id is null
-      and pi.category is not null
-      and pc.trip_id = pi.trip_id
-      and pc.owner_user_id = pi.owner_user_id
-      and pc.name = trim(pi.category);
-
-    alter table packing_items drop column category;
-  end if;
-end $$;
-
--- 8c. 兩張新表加進 Realtime publication（冪等）
+-- 8c. 景點清單 metadata 加進 Realtime publication（冪等）
 do $$
 declare t text;
 begin
-  foreach t in array array['bookmark_lists','packing_categories'] loop
+  foreach t in array array['bookmark_lists'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
@@ -861,4 +792,176 @@ begin
   ) then
     alter publication supabase_realtime add table public.reminders;
   end if;
+end $$;
+
+-- ----------------------------------------------------------------
+-- 9. 清單（checklists / checklist_items）：行李清單升級為通用清單
+--    （行李、伴手禮、必完成…；可勾選項目＋小標題＋一層縮排）。
+--    不取名 lists 是為了避開景點清單（bookmark_lists）造成的語意混淆。
+--    權限：一律「雙方共同編輯」——RLS 只看成員身分，不做 owner 限制。
+--    全段冪等：建表 if not exists、policy 先 drop、遷移以 to_regclass 判斷舊表是否還在。
+-- ----------------------------------------------------------------
+
+create table if not exists checklists (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid references trips(id) on delete cascade,
+  title text not null,
+  sort_order int not null default 0,
+  created_by uuid references auth.users(id),
+  created_at timestamptz default now()
+);
+
+create table if not exists checklist_items (
+  id uuid primary key default gen_random_uuid(),
+  checklist_id uuid references checklists(id) on delete cascade,
+  trip_id uuid references trips(id) on delete cascade,  -- RLS 直接判成員，免 join checklists
+  kind text not null default 'item',      -- item（可勾選）| heading（小標題）
+  text text not null,
+  indent int not null default 0,          -- 0 | 1（僅 kind='item' 使用；一層）
+  is_checked boolean not null default false,
+  sort_order int not null default 0,
+  created_at timestamptz default now()
+);
+create index if not exists checklist_items_list_idx on checklist_items (checklist_id, sort_order);
+
+alter table checklists enable row level security;
+alter table checklist_items enable row level security;
+drop policy if exists "members rw checklists" on checklists;
+create policy "members rw checklists" on checklists
+  for all using (is_trip_member(trip_id)) with check (is_trip_member(trip_id));
+drop policy if exists "members rw checklist_items" on checklist_items;
+create policy "members rw checklist_items" on checklist_items
+  for all using (is_trip_member(trip_id)) with check (is_trip_member(trip_id));
+
+-- 9b. 加進 Realtime publication（冪等）
+do $$
+declare t text;
+begin
+  foreach t in array array['checklists','checklist_items'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- 9c. 舊行李清單（packing_items / packing_categories）→ 清單，成功後刪除舊表。
+--     每個 (trip, owner) 轉成一張「○○的行李」清單；分類轉為 heading 列、項目保留勾選狀態。
+--     筆數不符即 raise（整段 rollback），寧可整批失敗也不要靜默漏轉。
+do $$
+declare
+  v_old int;
+  v_new int;
+  v_lists uuid[] := '{}';
+  v_list uuid;
+  v_ord int;
+  r record;
+  c record;
+  it record;
+begin
+  -- 舊表已刪＝已遷移過，整段略過（本段可安全重跑）
+  if to_regclass('public.packing_items') is null then
+    return;
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'packing_items' and column_name = 'category_id'
+  ) then
+    raise exception 'packing_items 缺 category_id 欄：請先跑前一版 schema.sql 完成分類遷移，再執行本版';
+  end if;
+
+  select count(*) into v_old from packing_items;
+
+  for r in
+    select o.trip_id,
+           o.owner_user_id,
+           coalesce(nullif(btrim(p.display_name), ''), '旅伴') as who
+    from (
+      select distinct trip_id, owner_user_id from packing_items
+      union
+      select distinct trip_id, owner_user_id from packing_categories
+    ) o
+    left join profiles p on p.id = o.owner_user_id
+    order by o.trip_id, o.owner_user_id
+  loop
+    insert into checklists (trip_id, title, sort_order, created_by)
+    values (
+      r.trip_id,
+      r.who || '的行李',
+      coalesce((select max(sort_order) + 1 from checklists where trip_id = r.trip_id), 0),
+      r.owner_user_id
+    )
+    returning id into v_list;
+    v_lists := v_lists || v_list;
+    v_ord := 0;
+
+    -- 依分類順序：非空分類才產 heading，其下項目依建立時間
+    for c in
+      select id, name from packing_categories
+      where trip_id = r.trip_id and owner_user_id = r.owner_user_id
+      order by sort_order, created_at
+    loop
+      if exists (
+        select 1 from packing_items pi
+        where pi.trip_id = r.trip_id and pi.owner_user_id = r.owner_user_id and pi.category_id = c.id
+      ) then
+        insert into checklist_items (checklist_id, trip_id, kind, text, sort_order)
+        values (v_list, r.trip_id, 'heading', c.name, v_ord);
+        v_ord := v_ord + 1;
+        for it in
+          select name, is_packed from packing_items
+          where trip_id = r.trip_id and owner_user_id = r.owner_user_id and category_id = c.id
+          order by created_at
+        loop
+          insert into checklist_items (checklist_id, trip_id, kind, text, is_checked, sort_order)
+          values (v_list, r.trip_id, 'item', it.name, coalesce(it.is_packed, false), v_ord);
+          v_ord := v_ord + 1;
+        end loop;
+      end if;
+    end loop;
+
+    -- 未分類殿後（沒被上面分類迴圈收走的所有項目）
+    if exists (
+      select 1 from packing_items pi
+      where pi.trip_id = r.trip_id and pi.owner_user_id = r.owner_user_id
+        -- 「未被上面分類迴圈收走的」＝ category_id 為 null、指向已刪分類、或分類不屬於本人本趟。
+        -- 用補集而非「分類不存在」，兩個分支才是完整分割，不會有項目兩邊都漏掉導致整批 rollback。
+        and not exists (
+          select 1 from packing_categories pc
+          where pc.id = pi.category_id
+            and pc.trip_id = r.trip_id and pc.owner_user_id = r.owner_user_id
+        )
+    ) then
+      insert into checklist_items (checklist_id, trip_id, kind, text, sort_order)
+      values (v_list, r.trip_id, 'heading', '未分類', v_ord);
+      v_ord := v_ord + 1;
+      for it in
+        select name, is_packed from packing_items pi
+        where pi.trip_id = r.trip_id and pi.owner_user_id = r.owner_user_id
+          and not exists (
+            select 1 from packing_categories pc
+            where pc.id = pi.category_id
+              and pc.trip_id = r.trip_id and pc.owner_user_id = r.owner_user_id
+          )
+        order by created_at
+      loop
+        insert into checklist_items (checklist_id, trip_id, kind, text, is_checked, sort_order)
+        values (v_list, r.trip_id, 'item', it.name, coalesce(it.is_packed, false), v_ord);
+        v_ord := v_ord + 1;
+      end loop;
+    end if;
+  end loop;
+
+  select count(*) into v_new
+  from checklist_items
+  where kind = 'item' and checklist_id = any(v_lists);
+
+  if v_new <> v_old then
+    raise exception '行李遷移筆數不符（原 % 筆、轉出 % 筆），已全部回復', v_old, v_new;
+  end if;
+
+  drop table packing_items;
+  drop table packing_categories;
 end $$;

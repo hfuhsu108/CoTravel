@@ -4,7 +4,7 @@ import { displayName, type ItemPatch } from '../../../lib/itinerary'
 import { googleMapsPlaceUrl, kkdaySearchUrl, klookSearchUrl, openExternal } from '../../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../../lib/useLivePlaceDetails'
 import { formatDurationZh, tzForCoords, tzOffsetLabel, tzLabel } from '../../../lib/time'
-import { formatMin, parseHHMM, type EffTime } from '../../../lib/schedule'
+import { formatMin, type EffTime } from '../../../lib/schedule'
 import Icon from '../../Icon'
 import Time24Field from '../../ui/Time24Field'
 import LinkedDocs from '../../docs/LinkedDocs'
@@ -27,25 +27,6 @@ interface PlaceDetailProps {
   onRemove: () => Promise<void>
   onDuplicate: () => Promise<void>
   onMoveDay: (dayId: string) => Promise<void>
-}
-
-// 造訪時間是否落在營業時間外（功能 8；best-effort 解析 Google 中文營業字串，無法解析則不警告）
-function hoursOutsideWarning(hoursToday: string | null, arrivalMin: number | null): string | null {
-  if (!hoursToday || arrivalMin == null) return null
-  if (/休|closed/i.test(hoursToday)) return '造訪日當天可能公休'
-  if (/24\s*小時|24 hours/i.test(hoursToday)) return null
-  const nums = hoursToday.match(/\d{1,2}:\d{2}/g)
-  if (!nums || nums.length < 2) return null
-  for (let i = 0; i + 1 < nums.length; i += 2) {
-    const o = parseHHMM(nums[i])
-    let c = parseHHMM(nums[i + 1])
-    if (o == null || c == null) continue
-    if (c < o) c += 1440 // 跨夜營業
-    let a = ((arrivalMin % 1440) + 1440) % 1440
-    if (a < o) a += 1440
-    if (a >= o && a <= c) return null
-  }
-  return '造訪時間可能在營業時間外'
 }
 
 export default function PlaceDetail({
@@ -111,11 +92,6 @@ export default function PlaceDetail({
 
   const timeInputClass =
     'num rounded-md border border-line-strong bg-surface-2 px-2 py-[6px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white'
-
-  // 營業時間外警告（依有效抵達）；併入站間/同站警告一起顯示
-  const arrivalEff = effTime?.arrival ?? parseHHMM(item.scheduled_time)
-  const hoursWarn = hoursOutsideWarning(live?.hoursToday ?? null, arrivalEff)
-  const allWarnings = hoursWarn ? [...warnings, hoursWarn] : warnings
 
   // 系統推算（未手填、但可由相鄰/同站推得的值）提示
   const derivedParts: string[] = []
@@ -259,9 +235,9 @@ export default function PlaceDetail({
           </p>
         )}
 
-        {allWarnings.length > 0 && (
+        {warnings.length > 0 && (
           <div className="mt-2 flex flex-col gap-1">
-            {allWarnings.map((w) => (
+            {warnings.map((w) => (
               <p
                 key={w}
                 className="flex items-start gap-[6px] text-[12.5px] font-semibold text-[#b9762a]"

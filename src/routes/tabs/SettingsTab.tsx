@@ -5,20 +5,18 @@ import { usePwa } from '../../lib/pwa/PwaProvider'
 import PushSettingRow from '../../components/PushSettingRow'
 import TripSettingsPanel from './settings/TripSettingsPanel'
 import ListsPanel from './settings/ListsPanel'
-import PackingCategoryPanel from './settings/PackingCategoryPanel'
 
 // 畫面：設定分頁。iOS/Android 式「點選進入」的設定清單（之後好擴充更多列），取代上方頁籤切換。
-type Section = 'menu' | 'trip' | 'lists' | 'packing'
+// 行李分類已隨清單功能改版移除——分類改為清單內的「小標題」列，就地編輯不需另設面板。
+type Section = 'menu' | 'trip' | 'lists'
 
 const ROWS: { key: Exclude<Section, 'menu'>; label: string; sub: string; icon: IconName }[] = [
   { key: 'trip', label: '旅程設定', sub: '名稱、目的地、日期、邀請碼', icon: 'pin' },
   { key: 'lists', label: '景點清單', sub: '清單名稱、圖示與顏色', icon: 'bookmark' },
-  { key: 'packing', label: '行李分類', sub: '管理你的行李分類', icon: 'bag' },
 ]
 const TITLES: Record<Exclude<Section, 'menu'>, string> = {
   trip: '旅程設定',
   lists: '景點清單',
-  packing: '行李分類',
 }
 
 // 「關於與更新」用的列：有 onClick 才是按鈕（其餘為純資訊列，無點擊回饋）
@@ -165,7 +163,6 @@ export default function SettingsTab() {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-1">
         {section === 'trip' && <TripSettingsPanel />}
         {section === 'lists' && <ListsPanel />}
-        {section === 'packing' && <PackingCategoryPanel />}
       </div>
     </div>
   )

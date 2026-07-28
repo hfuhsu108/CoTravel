@@ -6,6 +6,8 @@ import { fetchDirectionsRoutes, type DirectionsMode, type RouteOption } from '..
 import { uberRideUrl, grabUrl, openExternal } from '../../../lib/deeplinks'
 import { listDocumentsByTransport } from '../../../lib/documents'
 import { errMessage } from '../../../lib/errMessage'
+import { env } from '../../../lib/env'
+import { useOnline } from '../../../lib/useOnline'
 import Icon from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
@@ -54,6 +56,29 @@ interface RouteStats {
   cost_text: string | null
 }
 
+// Embed API 的起訖點：優先 place_id（大型場所才不會被導到形心，同 Directions 的處理），退路為座標
+function embedEndpoint(item: Item): string | null {
+  if (item.google_place_id) return `place_id:${item.google_place_id}`
+  if (item.lat != null && item.lng != null) return `${item.lat},${item.lng}`
+  return null
+}
+
+// 內嵌 Google 地圖的大眾運輸路線（消費版資料）。用於 Directions API 在該地區
+// 不提供 transit（如日本一律 ZERO_RESULTS）時，讓使用者不必離開 App 就看得到轉乘。
+function embedTransitUrl(from: Item, to: Item): string | null {
+  const origin = embedEndpoint(from)
+  const destination = embedEndpoint(to)
+  if (!origin || !destination || !env.googleMapsApiKey) return null
+  const p = new URLSearchParams({
+    key: env.googleMapsApiKey,
+    origin,
+    destination,
+    mode: 'transit',
+    language: 'zh-TW',
+  })
+  return `https://www.google.com/maps/embed/v1/directions?${p.toString()}`
+}
+
 function statsFromTransport(t: Transport | null): RouteStats | null {
   if (!t || t.mode === 'custom' || t.duration_min == null) return null
   return { duration_min: t.duration_min, distance_m: t.distance_m ?? 0, cost_text: t.cost_text }
@@ -71,6 +96,9 @@ export default function TransitDetail({
   const routesLib = useMapsLibrary('routes')
   const geometryLib = useMapsLibrary('geometry')
   const { tripId = '' } = useParams()
+  const online = useOnline()
+  // 該地區 Directions 不提供大眾運輸（如日本）→ 改內嵌消費版地圖顯示轉乘
+  const [transitEmbed, setTransitEmbed] = useState(false)
 
   const [mode, setMode] = useState<TransportMode>(transport?.mode ?? 'walk')
   const [stats, setStats] = useState<RouteStats | null>(statsFromTransport(transport))
@@ -143,6 +171,7 @@ export default function TransitDetail({
     setMode(m)
     setError(null)
     setRouteOptions([])
+    setTransitEmbed(false)
     // 換模式即清掉上一個模式的統計/步驟，失敗時才不會錯誤訊息與舊資料並存誤導
     setStats(null)
     setChosenSteps(null)
@@ -162,7 +191,9 @@ export default function TransitDetail({
       const destination = toItem.google_place_id ? { placeId: toItem.google_place_id } : toCoord
       const opts = await fetchDirectionsRoutes(routesLib, geometryLib, origin, destination, m)
       if (opts.length === 0) {
-        setError('找不到這段路線')
+        // 大眾運輸查無：多半不是真的沒路線，而是該地區 Google 不開放 transit 給第三方 App
+        if (m === 'transit') setTransitEmbed(true)
+        else setError('找不到這段路線')
         return
       }
       setRouteOptions(opts)
@@ -439,6 +470,12 @@ export default function TransitDetail({
           <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-[13px] text-ink-3 shadow-1">
             計算路線中…
           </div>
+        ) : transitEmbed ? (
+          <TransitEmbedFallback
+            url={embedTransitUrl(fromItem, toItem)}
+            online={online}
+            onUseCustom={() => selectMode('custom')}
+          />
         ) : routeOptions.length > 0 ? (
           // 多路線候選（功能 2）：挑一條
           <div className="mb-4 flex flex-col gap-2">
@@ -546,6 +583,47 @@ export default function TransitDetail({
           onClose={() => setManageOpen(false)}
         />
       )}
+    </div>
+  )
+}
+
+// 大眾運輸查無路線時的替代顯示：內嵌消費版 Google 地圖（有日本等地的轉乘資料）＋轉去自定義填寫。
+// Directions API 拿不到數字，故時間/車資仍需使用者看著地圖填進「自定義」。
+function TransitEmbedFallback({
+  url,
+  online,
+  onUseCustom,
+}: {
+  url: string | null
+  online: boolean
+  onUseCustom: () => void
+}) {
+  return (
+    <div className="mb-4">
+      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-[#b9762a]">
+        這個地區（如日本）Google 不提供大眾運輸路線給第三方 App。
+        {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自定義」保存。' : ''}
+      </div>
+      {online && url ? (
+        <iframe
+          title="大眾運輸路線"
+          src={url}
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          className="h-[380px] w-full rounded-lg border-0 shadow-1"
+        />
+      ) : (
+        <div className="rounded-lg bg-surface-2 py-[26px] text-center text-[13px] text-ink-3 shadow-1">
+          {online ? '此段缺少地點資訊，無法顯示轉乘地圖' : '離線中，連線後可顯示轉乘地圖'}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onUseCustom}
+        className="mt-2 w-full rounded-md border border-line py-[10px] text-[13px] font-bold text-ink-2 active:scale-[0.99]"
+      >
+        改用自定義交通填入時間
+      </button>
     </div>
   )
 }
