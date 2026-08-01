@@ -34,7 +34,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
             type="button"
             disabled={busy}
             onClick={() => removeTag(t)}
-            aria-label={`從清單移除 ${t}`}
+            aria-label={`從書籤移除 ${t}`}
             className="flex items-center text-ink-3 active:scale-90 disabled:opacity-50"
           >
             <Icon name="x" size={13} />
@@ -52,7 +52,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
           }
         }}
         onBlur={addTag}
-        placeholder="加入清單…"
+        placeholder="加入書籤分組…"
         className="min-w-[88px] flex-1 rounded-full border border-line-strong bg-surface-2 px-[12px] py-[5px] text-[12.5px] text-ink outline-none focus:border-primary focus:bg-white"
       />
     </div>

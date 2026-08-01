@@ -262,7 +262,7 @@ export default function TripSettingsPanel() {
           <div className="rounded-lg border border-line bg-[#fff5f6] p-4">
             <p className="mb-3 text-[13px] leading-[1.6] text-ink-2">
               {isOwner
-                ? '這會永久刪除整趟行程、地圖項目、交通、文件與行李清單，且無法復原。夥伴也將失去存取。'
+                ? '這會永久刪除整趟行程、地圖項目、交通、文件與清單，且無法復原。夥伴也將失去存取。'
                 : '退出後你將無法再存取這趟旅程，需要重新用邀請碼加入。'}
             </p>
             <div className="flex flex-col gap-2">

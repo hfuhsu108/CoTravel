@@ -75,7 +75,7 @@ export default function ListPickerSheet({
       <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
         <div className="mb-1 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-xl font-bold">加入清單</h2>
+            <h2 className="text-xl font-bold">加入書籤</h2>
             <p className="mt-[2px] truncate text-[13px] text-ink-3">{placeName}</p>
           </div>
           <button
@@ -120,7 +120,7 @@ export default function ListPickerSheet({
                   addNew()
                 }
               }}
-              placeholder="新增清單，例如：美食、夜景"
+              placeholder="新增分組，例如：美食、夜景"
               className="min-w-0 flex-1 rounded-[12px] border border-line-strong bg-surface-2 px-[14px] py-[10px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white"
             />
             <button

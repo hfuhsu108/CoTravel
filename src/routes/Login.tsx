@@ -101,7 +101,7 @@ export default function Login() {
           <p className="mt-[10px] max-w-[240px] text-base leading-[1.5] text-ink-2">
             兩人一起，把行程排好。
             <br />
-            地圖、文件、行李，一個 App 全搞定。
+            地圖、文件、清單，一個 App 全搞定。
           </p>
         </div>
 

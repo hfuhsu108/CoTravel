@@ -19,8 +19,8 @@ import { errMessage } from '../../../lib/errMessage'
 import type { BookmarkList } from '../../../lib/types'
 import Icon, { type IconName } from '../../../components/Icon'
 
-// 設定→景點清單：管理書籤清單的名稱、圖示與顏色（會反映到地圖 marker）。
-// 清單本體仍是 items.tags 名稱；改名/刪除由 lib 同步 items 的 tag。
+// 設定→書籤：管理書籤分組的名稱、圖示與顏色（會反映到地圖 marker）。
+// 分組本體仍是 items.tags 名稱；改名/刪除由 lib 同步 items 的 tag。
 export default function ListsPanel() {
   const { tripId = '' } = useParams()
   const { ticks } = useTripRealtime()
@@ -103,7 +103,7 @@ export default function ListsPanel() {
     const name = draftName.trim()
     if (!name) return
     if (lists.some((l) => l.name === name)) {
-      setError('已有同名清單')
+      setError('已有同名分組')
       return
     }
     await run(async () => {
@@ -115,7 +115,7 @@ export default function ListsPanel() {
     const name = draftName.trim()
     if (!name) return
     if (name !== l.name && lists.some((x) => x.id !== l.id && x.name === name)) {
-      setError('已有同名清單')
+      setError('已有同名分組')
       return
     }
     await run(async () => {
@@ -125,14 +125,14 @@ export default function ListsPanel() {
   }
 
   async function doDelete(l: BookmarkList) {
-    if (!window.confirm(`刪除清單「${l.name}」？會從所有景點移除這個清單標記（景點本身保留）。`)) return
+    if (!window.confirm(`刪除分組「${l.name}」？會從所有書籤移除這個分組（地點本身保留）。`)) return
     await run(() => deleteBookmarkList(tripId, l.name))
   }
 
   return (
     <>
       <p className="mb-3 text-[12.5px] text-ink-3">
-        管理書籤清單的名稱、圖示與顏色；圖示與顏色會顯示在地圖的書籤上。
+        管理書籤分組的名稱、圖示與顏色；圖示與顏色會顯示在地圖的書籤上。
       </p>
 
       {error && (
@@ -166,7 +166,7 @@ export default function ListsPanel() {
                   type="button"
                   disabled={busy}
                   onClick={() => openEdit(l)}
-                  aria-label="編輯清單"
+                  aria-label="編輯分組"
                   className="flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
                 >
                   <Icon name="edit" size={16} />
@@ -175,7 +175,7 @@ export default function ListsPanel() {
                   type="button"
                   disabled={busy}
                   onClick={() => void doDelete(l)}
-                  aria-label="刪除清單"
+                  aria-label="刪除分組"
                   className="flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
                 >
                   <Icon name="trash" size={16} />
@@ -204,13 +204,13 @@ export default function ListsPanel() {
               className="flex w-full items-center justify-center gap-2 rounded-[14px] bg-primary-soft py-[14px] font-bold text-primary-deep active:scale-[0.99]"
               style={{ border: '1.5px dashed var(--primary)' }}
             >
-              <Icon name="plus" size={18} /> 新增清單
+              <Icon name="plus" size={18} /> 新增分組
             </button>
           )}
 
           {lists.length === 0 && editor !== 'add' && (
             <p className="mt-1 text-center text-[12.5px] text-ink-3">
-              還沒有清單。在地圖加入書籤時選/新增清單，或在這裡新增。
+              還沒有分組。在地圖加入書籤時選/新增分組，或在這裡新增。
             </p>
           )}
         </div>
@@ -219,7 +219,7 @@ export default function ListsPanel() {
   )
 }
 
-// 清單圖示徽章（圓底套清單色 + 白色 icon），同時是地圖 marker 的外觀預覽
+// 分組圖示徽章（圓底套分組色 + 白色 icon），同時是地圖 marker 的外觀預覽
 function ListChip({ icon, color, size = 34 }: { icon: IconName; color: string; size?: number }) {
   return (
     <span
@@ -231,7 +231,7 @@ function ListChip({ icon, color, size = 34 }: { icon: IconName; color: string; s
   )
 }
 
-// 清單編輯器（新增 / 編輯共用）：預覽 + 名稱 + 圖示格 + 色票
+// 分組編輯器（新增 / 編輯共用）：預覽 + 名稱 + 圖示格 + 色票
 function ListEditorCard({
   name,
   setName,
@@ -272,7 +272,7 @@ function ListEditorCard({
               onCancel()
             }
           }}
-          placeholder="清單名稱，例如：美食、夜景"
+          placeholder="分組名稱，例如：美食、夜景"
           className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface-2 px-3 py-[8px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white"
         />
       </div>

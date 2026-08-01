@@ -136,7 +136,7 @@ export default function AreaDetail({
       </button>
 
       <div className="my-4">
-        <Eyebrow>清單</Eyebrow>
+        <Eyebrow>書籤</Eyebrow>
         <div className="mt-2">
           <TagEditor tags={item.tags} busy={busy} onChange={(tags) => void run(() => onUpdate({ tags }))} />
         </div>

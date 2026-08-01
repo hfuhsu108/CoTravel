@@ -4,7 +4,7 @@ import ActivityBanner from '../components/ActivityBanner'
 import { useAuth } from '../lib/auth'
 import { TripRealtimeProvider } from '../lib/tripRealtime'
 
-// 畫面 2 外殼：主畫面，底部三分頁（地圖 / 文件 / 行李）。內容由各 tab 子路由填入。
+// 畫面 2 外殼：主畫面，底部四分頁（地圖 / 文件 / 清單 / 設定）。內容由各 tab 子路由填入。
 // 通用標題列移除——地圖分頁是全幅地圖、有自己的浮層頂列（返回/旅程名/頭像/鈴鐺）。
 // Realtime 訂閱掛在這層：分頁切換不重建 channel，banner 三分頁皆可見。
 const tabs: { to: string; label: string; icon: IconName }[] = [

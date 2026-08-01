@@ -214,7 +214,7 @@ export default function BookmarkDetailSheet({
         <InfoRow icon="clock" label="營業" value={live?.hoursToday ?? '—'} />
 
         <div className="my-4">
-          <Eyebrow>清單</Eyebrow>
+          <Eyebrow>書籤</Eyebrow>
           <div className="mt-2">
             <TagEditor tags={item.tags} busy={busy} onChange={(tags) => void saveIfChanged({ tags })} />
           </div>

@@ -114,7 +114,7 @@ export default function TripActionsSheet({
               <h2 className="text-xl font-bold text-danger">刪除「{trip.name}」？</h2>
             </div>
             <p className="mb-5 text-sm leading-[1.6] text-ink-2">
-              這會永久刪除整趟行程、地圖項目、交通、文件與行李清單，且無法復原。夥伴也將失去存取。
+              這會永久刪除整趟行程、地圖項目、交通、文件與清單，且無法復原。夥伴也將失去存取。
             </p>
             {err && <p className="mb-3 text-[13px] text-danger">{err}</p>}
             <div className="flex flex-col gap-2">

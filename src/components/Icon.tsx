@@ -84,6 +84,9 @@ import {
   faOutdent,
   faCopy,
   faHeading,
+  faThumbtack,
+  faBoxArchive,
+  faBoxOpen,
 } from '@fortawesome/free-solid-svg-icons'
 import { faHeart as faHeartReg, faStar as faStarReg } from '@fortawesome/free-regular-svg-icons'
 import { faGoogle } from '@fortawesome/free-brands-svg-icons'
@@ -93,7 +96,7 @@ import { faGoogle } from '@fortawesome/free-brands-svg-icons'
 config.autoAddCss = false
 
 // name → solid（預設）＋ regular（僅 heart/star：fill=false 時用空心線稿，fill 時實心強調）。
-// key 是資料契約：bookmark_lists.icon 與行李分類存的就是這些字串（見 src/lib/bookmarkLists.ts 的
+// key 是資料契約：bookmark_lists.icon 存的就是這些字串（見 src/lib/bookmarkLists.ts 的
 // LIST_ICONS），故所有 key 不可更名或刪除；新增則安全。
 type IconEntry = { solid: IconDefinition; regular?: IconDefinition }
 const ICONS = {
@@ -183,6 +186,10 @@ const ICONS = {
   binoculars: { solid: faBinoculars },
   flag: { solid: faFlag },
   compass: { solid: faCompass },
+  // 清單（Keep 化）新增。注意 pin 已被地圖的 faLocationDot 佔用，釘選另取名 pinned。
+  pinned: { solid: faThumbtack },
+  archive: { solid: faBoxArchive },
+  unarchive: { solid: faBoxOpen },
 } satisfies Record<string, IconEntry>
 
 export type IconName = keyof typeof ICONS

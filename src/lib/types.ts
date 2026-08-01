@@ -199,12 +199,18 @@ export interface Document {
 }
 
 // ---- 清單（對應 docs/03 的 checklists / checklist_items） ----
-// 行李清單的後繼：可建多張（行李、伴手禮、必完成…），一律兩人共同編輯。
+// 行李清單的後繼、Google Keep 式的共編便利貼：可建多份，一律兩人共同編輯。
+// 命名：「清單」專指本功能；地圖上收藏地點的那組（bookmark_lists）一律稱「書籤」。
 
+// 內容一律是可勾選項目（checklist_items）。純文字型曾短暫存在過，
+// 但文件匣的備忘錄（documents.kind='note'）已涵蓋那個需求，故移除、不做兩套。
 export interface Checklist {
   id: string
   trip_id: string
   title: string
+  color: string | null // null = 預設白底；其餘為 hex（見 lib/cardColors）
+  is_pinned: boolean
+  is_archived: boolean
   sort_order: number
   created_by: string | null
   created_at: string
@@ -225,7 +231,7 @@ export interface ChecklistItem {
   created_at: string
 }
 
-// 景點清單 metadata（對應 bookmark_lists）。清單仍以 items.tags 的「名稱」歸屬，
+// 書籤分組 metadata（對應 bookmark_lists）。分組仍以 items.tags 的「名稱」歸屬，
 // 本表以 (trip_id, name) 為鍵掛 icon/顏色，供地圖 marker 顯示。
 export interface BookmarkList {
   id: string

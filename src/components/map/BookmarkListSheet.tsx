@@ -290,7 +290,7 @@ function BookmarkRow({
           onClick={() => setPanel((p) => (p === 'tag' ? null : 'tag'))}
           className="flex items-center gap-1 rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95 disabled:opacity-60"
         >
-          <Icon name="bookmark" size={14} /> 清單
+          <Icon name="bookmark" size={14} /> 分組
         </button>
         <button
           type="button"
@@ -331,7 +331,7 @@ function BookmarkRow({
                 addTag(draft)
               }
             }}
-            placeholder="新增清單，Enter 加入"
+            placeholder="新增分組，Enter 加入"
             className="w-full rounded-[12px] border border-line-strong bg-surface-2 px-[12px] py-[8px] text-[13px] text-ink outline-none focus:border-primary focus:bg-white"
           />
         </div>

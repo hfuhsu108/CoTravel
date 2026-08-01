@@ -56,9 +56,9 @@ const ZERO_TICKS: Record<TableKey, number> = {
 export interface TripRealtimeValue {
   // 各表變更遞增 counter：分頁 useEffect 訂閱後靜默 refetch
   ticks: Record<TableKey, number>
-  // 旅程本體（Provider 載一次；行李分頁判斷「我是否發起人」用 created_by）
+  // 旅程本體（Provider 載一次；設定頁判斷「我是否建立者」用 created_by）
   trip: TripWithMembers | null
-  // 旅程成員（Provider 載一次，banner / 通知清單 / 行李分頁共用）
+  // 旅程成員（Provider 載一次，banner / 最近改動 / 清單分頁共用）
   members: TripMemberWithProfile[]
   // 鈴鐺紅點：有比 lastSeen 新、且非自己的 activity
   unread: boolean

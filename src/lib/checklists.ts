@@ -1,9 +1,10 @@
-// 清單資料存取（行李清單的後繼）：checklists / checklist_items 的 CRUD 與複製。
+// 清單資料存取（行李清單的後繼、Keep 式共編便利貼）：checklists / checklist_items 的 CRUD 與複製。
 // 沿用專案薄包裝慣例：出錯即 throw（訊息交給 errMessage 顯示）。
 // RLS：兩表皆「該趟成員可讀寫」——清單一律兩人共同編輯，不做 owner 限制。
 import { supabase } from './supabase'
 import type { Checklist, ChecklistItem, ChecklistItemKind } from './types'
 
+// 封存的也一併撈：一趟旅程的清單量級很小，分兩次查不值得，由前端依 is_archived 分流。
 export async function listChecklists(tripId: string): Promise<Checklist[]> {
   const { data, error } = await supabase
     .from('checklists')
@@ -15,7 +16,7 @@ export async function listChecklists(tripId: string): Promise<Checklist[]> {
   return (data ?? []) as Checklist[]
 }
 
-// 一次載全趟的項目：總覽要算每張清單的完成度，逐張查會 N+1
+// 一次載全趟的項目：總覽的每張卡都要顯示內容與完成度，逐張查會 N+1
 export async function listAllChecklistItems(tripId: string): Promise<ChecklistItem[]> {
   const { data, error } = await supabase
     .from('checklist_items')
@@ -28,8 +29,8 @@ export async function listAllChecklistItems(tripId: string): Promise<ChecklistIt
 
 export async function createChecklist(
   tripId: string,
-  title: string,
   createdBy: string,
+  input: { title: string; color?: string | null },
 ): Promise<Checklist> {
   const { data: maxRow } = await supabase
     .from('checklists')
@@ -41,7 +42,13 @@ export async function createChecklist(
   const sort_order = ((maxRow?.sort_order as number | undefined) ?? -1) + 1
   const { data, error } = await supabase
     .from('checklists')
-    .insert({ trip_id: tripId, title, sort_order, created_by: createdBy })
+    .insert({
+      trip_id: tripId,
+      title: input.title,
+      color: input.color ?? null,
+      sort_order,
+      created_by: createdBy,
+    })
     .select()
     .single()
   if (error) throw error
@@ -53,12 +60,24 @@ export async function renameChecklist(id: string, title: string): Promise<void> 
   if (error) throw error
 }
 
+// 卡片層級的狀態切換（上色 / 釘選 / 封存）
+export async function setChecklistFlags(
+  id: string,
+  patch: Partial<Pick<Checklist, 'color' | 'is_pinned' | 'is_archived'>>,
+): Promise<void> {
+  const { error } = await supabase.from('checklists').update(patch).eq('id', id)
+  if (error) throw error
+}
+
 export async function removeChecklist(id: string): Promise<void> {
   const { error } = await supabase.from('checklists').delete().eq('id', id)
   if (error) throw error
 }
 
+// id 可由前端指定（crypto.randomUUID）：Keep 式編輯要在按下 Enter 的當下就有可打字的列，
+// 若先用暫時 id 再換成 DB 回傳的 id，React key 一變該列就 remount、focus 與已打的字全丟。
 export async function addChecklistItem(input: {
+  id?: string
   checklist_id: string
   trip_id: string
   kind: ChecklistItemKind
@@ -69,6 +88,7 @@ export async function addChecklistItem(input: {
   const { data, error } = await supabase
     .from('checklist_items')
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       checklist_id: input.checklist_id,
       trip_id: input.trip_id,
       kind: input.kind,
@@ -82,9 +102,41 @@ export async function addChecklistItem(input: {
   return data as ChecklistItem
 }
 
+// 在指定位置插入一列。sort_order 是 int、沒有中間值可用，故：末尾插入（最常見）只寫一筆，
+// 插在中間才多跑一次全量重排——本專案清單量級（< 100 列）下這個成本可接受，
+// 不值得為此把欄位改成浮點數（要動 schema 與既有資料）。
+export async function insertChecklistItemAt(
+  list: Pick<Checklist, 'id' | 'trip_id'>,
+  items: ChecklistItem[], // 該清單目前的項目，已依 sort_order 排好
+  index: number, // 0..items.length，等於 items.length 即接在最末
+  draft: { id: string; text: string; indent: number },
+): Promise<ChecklistItem> {
+  const atEnd = index >= items.length
+  const created = await addChecklistItem({
+    id: draft.id,
+    checklist_id: list.id,
+    trip_id: list.trip_id,
+    kind: 'item',
+    text: draft.text,
+    indent: draft.indent,
+    // 中間插入時先與後一列同序，緊接著的全量重排會修正
+    sort_order: atEnd
+      ? items.length > 0
+        ? Math.max(...items.map((i) => i.sort_order)) + 1
+        : 0
+      : items[index].sort_order,
+  })
+  if (!atEnd) {
+    const next = [...items]
+    next.splice(index, 0, created)
+    await reorderChecklistItems(next.map((i) => i.id))
+  }
+  return created
+}
+
 export async function updateChecklistItem(
   id: string,
-  patch: Partial<Pick<ChecklistItem, 'text' | 'is_checked' | 'indent'>>,
+  patch: Partial<Pick<ChecklistItem, 'text' | 'is_checked' | 'indent' | 'kind'>>,
 ): Promise<void> {
   const { error } = await supabase.from('checklist_items').update(patch).eq('id', id)
   if (error) throw error
@@ -92,6 +144,25 @@ export async function updateChecklistItem(
 
 export async function removeChecklistItem(id: string): Promise<void> {
   const { error } = await supabase.from('checklist_items').delete().eq('id', id)
+  if (error) throw error
+}
+
+// 批次動作（清單重用的兩個常見需求，對應 Keep 的同名選單項）
+export async function uncheckAllItems(checklistId: string): Promise<void> {
+  const { error } = await supabase
+    .from('checklist_items')
+    .update({ is_checked: false })
+    .eq('checklist_id', checklistId)
+    .eq('is_checked', true)
+  if (error) throw error
+}
+
+export async function removeCheckedItems(checklistId: string): Promise<void> {
+  const { error } = await supabase
+    .from('checklist_items')
+    .delete()
+    .eq('checklist_id', checklistId)
+    .eq('is_checked', true)
   if (error) throw error
 }
 
@@ -106,7 +177,7 @@ export async function reorderChecklistItems(orderedIds: string[]): Promise<void>
   if (failed?.error) throw failed.error
 }
 
-// 複製整張清單（可跨旅程）。勾選狀態一律重置——複製多半是為了下一趟重用。
+// 複製整份清單（可跨旅程）。勾選狀態一律重置——複製多半是為了下一趟重用。
 // targetTripId 與來源不同時不加「（複製）」，因為在目標旅程裡不會撞名。
 export async function copyChecklist(
   list: Checklist,
@@ -115,11 +186,12 @@ export async function copyChecklist(
   createdBy: string,
 ): Promise<Checklist> {
   const sameTrip = targetTripId === list.trip_id
-  const created = await createChecklist(
-    targetTripId,
-    sameTrip ? `${list.title}（複製）` : list.title,
-    createdBy,
-  )
+  const created = await createChecklist(targetTripId, createdBy, {
+    // 無標題的清單不硬加「（複製）」，否則會生出一張只叫「（複製）」的卡
+    title: sameTrip && list.title ? `${list.title}（複製）` : list.title,
+    color: list.color,
+    // 釘選與封存是「當下的整理狀態」而非內容，不隨複製帶走
+  })
   if (items.length > 0) {
     const rows = items.map((it, i) => ({
       checklist_id: created.id,

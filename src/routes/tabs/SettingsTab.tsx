@@ -12,11 +12,11 @@ type Section = 'menu' | 'trip' | 'lists'
 
 const ROWS: { key: Exclude<Section, 'menu'>; label: string; sub: string; icon: IconName }[] = [
   { key: 'trip', label: '旅程設定', sub: '名稱、目的地、日期、邀請碼', icon: 'pin' },
-  { key: 'lists', label: '景點清單', sub: '清單名稱、圖示與顏色', icon: 'bookmark' },
+  { key: 'lists', label: '書籤', sub: '書籤分組的名稱、圖示與顏色', icon: 'bookmark' },
 ]
 const TITLES: Record<Exclude<Section, 'menu'>, string> = {
   trip: '旅程設定',
-  lists: '景點清單',
+  lists: '書籤',
 }
 
 // 「關於與更新」用的列：有 onClick 才是按鈕（其餘為純資訊列，無點擊回饋）

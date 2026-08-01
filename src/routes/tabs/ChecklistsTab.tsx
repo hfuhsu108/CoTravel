@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
 import { useTripRealtime } from '../../lib/tripRealtime'
@@ -8,21 +8,20 @@ import {
   listAllChecklistItems,
   listChecklists,
   removeChecklist,
+  setChecklistFlags,
 } from '../../lib/checklists'
 import { logActivity } from '../../lib/activity'
 import { errMessage } from '../../lib/errMessage'
 import type { Checklist, ChecklistItem } from '../../lib/types'
 import Icon from '../../components/Icon'
 import Avatar from '../../components/Avatar'
-import Sheet from '../../components/ui/Sheet'
-import Button from '../../components/ui/Button'
-import { inputClassName } from '../../components/ui/Field'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
+import ChecklistCard from '../../components/checklists/ChecklistCard'
 
-// 清單分頁（行李清單的後繼）：可建多張清單（行李、伴手禮、必完成…），兩人共同編輯。
-// 通知策略：建立/刪除清單即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
-// 勾選一律不記（高頻會洗版，靠 Realtime 同步即可）。
+// 清單分頁（Google Keep 式的共編便利貼）：兩欄瀑布流卡片、可上色、可釘選置頂、可封存。
+// 通知策略：新增/刪除/封存即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
+// 勾選、上色、釘選一律不記（高頻會洗版，靠 Realtime 同步即可）。
 export default function ChecklistsTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
@@ -34,8 +33,8 @@ export default function ChecklistsTab() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
-  const [newOpen, setNewOpen] = useState(false)
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
+  const [viewArchived, setViewArchived] = useState(false)
 
   const me = members.find((m) => m.user_id === meId)
   const partner = members.find((m) => m.user_id !== meId)
@@ -85,36 +84,103 @@ export default function ChecklistsTab() {
 
   // 內容編輯計數：離開清單時彙總寫一筆通知（打字過程不通知）
   const editCountRef = useRef(0)
+  // 本次新建、還沒決定去留的那份：離開時若有內容才寫「新增」通知
+  const createdIdRef = useRef<string | null>(null)
 
   function flushEditActivity(list: Checklist) {
     const n = editCountRef.current
     editCountRef.current = 0
     if (n > 0) {
-      logActivity(tripId, meId, 'checklist_edit', `編輯了清單「${list.title}」（${n} 項變動）`)
+      logActivity(tripId, meId, 'checklist_edit', `編輯了清單「${listLabel(list)}」（${n} 項變動）`)
     }
   }
 
-  async function handleCreate(title: string) {
-    const created = await createChecklist(tripId, title, meId)
-    setLists((ls) => [...ls, created])
-    logActivity(tripId, meId, 'checklist_add', `建立了清單「${title}」`)
-    setOpenId(created.id)
+  async function handleCreate() {
+    try {
+      // 直接開一份空清單進編輯，不先問標題；離開時沒填東西會自動丟棄
+      const created = await createChecklist(tripId, meId, { title: '' })
+      setLists((ls) => [...ls, created])
+      createdIdRef.current = created.id
+      editCountRef.current = 0
+      setOpenId(created.id)
+    } catch (e) {
+      setError(errMessage(e))
+    }
+  }
+
+  async function handleBack(list: Checklist, listItems: ChecklistItem[]) {
+    setOpenId(null)
+    if (isBlank(list, listItems)) {
+      // 標題與內容都空 → 不留空殼卡
+      editCountRef.current = 0
+      createdIdRef.current = null
+      setLists((ls) => ls.filter((l) => l.id !== list.id))
+      setItems((its) => its.filter((i) => i.checklist_id !== list.id))
+      try {
+        await removeChecklist(list.id)
+      } catch (e) {
+        setError(errMessage(e))
+        void loadAll(true)
+      }
+      return
+    }
+    if (createdIdRef.current === list.id) {
+      // 剛建立的那份只報「新增」，不必再報一次「編輯」
+      createdIdRef.current = null
+      editCountRef.current = 0
+      logActivity(tripId, meId, 'checklist_add', `新增了清單「${listLabel(list)}」`)
+      return
+    }
+    flushEditActivity(list)
   }
 
   async function handleRemoveList(list: Checklist) {
-    if (!window.confirm(`刪除清單「${list.title}」？裡面的項目會一併刪除，無法復原。`)) return
+    if (!window.confirm(`刪除清單「${listLabel(list)}」？裡面的項目會一併刪除，無法復原。`)) return
     const prevLists = lists
     const prevItems = items
-    editCountRef.current = 0 // 整張刪掉了，內容編輯不必再通知
+    editCountRef.current = 0 // 整份刪掉了，內容編輯不必再通知
+    createdIdRef.current = null
     setOpenId(null)
     setLists((ls) => ls.filter((l) => l.id !== list.id))
     setItems((its) => its.filter((i) => i.checklist_id !== list.id))
     try {
       await removeChecklist(list.id)
-      logActivity(tripId, meId, 'checklist_remove', `刪除了清單「${list.title}」`)
+      logActivity(tripId, meId, 'checklist_remove', `刪除了清單「${listLabel(list)}」`)
     } catch (e) {
       setLists(prevLists)
       setItems(prevItems)
+      setError(errMessage(e))
+    }
+  }
+
+  async function handleToggleArchive(list: Checklist) {
+    const next = !list.is_archived
+    setOpenId(null)
+    // 封存等同離開這份清單，未彙總的編輯先寫掉
+    flushEditActivity(list)
+    createdIdRef.current = null
+    setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, is_archived: next } : l)))
+    try {
+      await setChecklistFlags(list.id, { is_archived: next })
+      logActivity(
+        tripId,
+        meId,
+        'checklist_archive',
+        `${next ? '封存' : '取消封存'}了清單「${listLabel(list)}」`,
+      )
+    } catch (e) {
+      setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, is_archived: !next } : l)))
+      setError(errMessage(e))
+    }
+  }
+
+  async function handleTogglePin(list: Checklist) {
+    const next = !list.is_pinned
+    setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, is_pinned: next } : l)))
+    try {
+      await setChecklistFlags(list.id, { is_pinned: next })
+    } catch (e) {
+      setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, is_pinned: !next } : l)))
       setError(errMessage(e))
     }
   }
@@ -124,7 +190,7 @@ export default function ChecklistsTab() {
     const created = await copyChecklist(list, listItems, targetTripId, meId)
     if (targetTripId === tripId) {
       await loadAll(true)
-      logActivity(tripId, meId, 'checklist_add', `複製了清單「${created.title}」`)
+      logActivity(tripId, meId, 'checklist_add', `複製了清單「${listLabel(created)}」`)
     }
   }
 
@@ -134,25 +200,24 @@ export default function ChecklistsTab() {
 
   // 清單內頁（頁內切換，不另開路由：返回時不會離開分頁、捲動位置也單純）
   if (openList) {
+    const openItems = itemsByList.get(openList.id) ?? []
     return (
       <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
         <ChecklistDetail
           list={openList}
-          items={itemsByList.get(openList.id) ?? []}
-          onBack={() => {
-            flushEditActivity(openList)
-            setOpenId(null)
-          }}
+          items={openItems}
+          onBack={() => void handleBack(openList, itemsByList.get(openList.id) ?? [])}
           onItemsChange={(updater) =>
             setItems((prev) => {
               const mine = updater(prev.filter((i) => i.checklist_id === openList.id))
               return [...prev.filter((i) => i.checklist_id !== openList.id), ...mine]
             })
           }
-          onListRenamed={(title) =>
-            setLists((ls) => ls.map((l) => (l.id === openList.id ? { ...l, title } : l)))
+          onListPatched={(patch) =>
+            setLists((ls) => ls.map((l) => (l.id === openList.id ? { ...l, ...patch } : l)))
           }
           onRemoveList={() => void handleRemoveList(openList)}
+          onArchive={() => void handleToggleArchive(openList)}
           onCopy={() => void handleCopy(openList, tripId).catch((e) => setError(errMessage(e)))}
           onCopyToTrip={() => setCopyTarget(openList)}
           onEdited={() => {
@@ -162,7 +227,7 @@ export default function ChecklistsTab() {
         {copyTarget && (
           <CopyToTripSheet
             currentTripId={tripId}
-            listTitle={copyTarget.title}
+            listTitle={listLabel(copyTarget)}
             onCopy={(target) => handleCopy(copyTarget, target)}
             onClose={() => setCopyTarget(null)}
           />
@@ -171,30 +236,60 @@ export default function ChecklistsTab() {
     )
   }
 
+  const visible = lists.filter((l) => l.is_archived === viewArchived)
+  const pinned = visible.filter((l) => l.is_pinned)
+  const others = visible.filter((l) => !l.is_pinned)
+
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
-      {/* appbar：標題 + 兩人頭像（清單一律共同編輯，不分你我） */}
-      <div className="flex flex-none items-center justify-between px-4 pb-[10px] pt-3">
-        <h1 className="text-[26px] font-bold tracking-[-0.02em]">清單</h1>
-        <div className="flex">
-          <Avatar
-            name={me?.profile?.display_name}
-            avatarUrl={me?.profile?.avatar_url}
-            size={32}
-            ring
-            online
-          />
-          {partner && (
+      {/* appbar：標題 + 封存入口 + 兩人頭像（清單一律共同編輯，不分你我） */}
+      <div className="flex flex-none items-center justify-between gap-2 px-4 pb-[10px] pt-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {viewArchived && (
+            <button
+              type="button"
+              onClick={() => setViewArchived(false)}
+              aria-label="返回清單"
+              className="-ml-2 flex h-9 w-9 flex-none items-center justify-center rounded-[12px] text-ink-2 active:bg-surface-2"
+            >
+              <Icon name="back" size={19} />
+            </button>
+          )}
+          <h1 className="truncate text-[26px] font-bold tracking-[-0.02em]">
+            {viewArchived ? '已封存' : '清單'}
+          </h1>
+        </div>
+        <div className="flex flex-none items-center gap-1">
+          {!viewArchived && (
+            <button
+              type="button"
+              onClick={() => setViewArchived(true)}
+              aria-label="已封存的清單"
+              className="mr-1 flex h-9 w-9 items-center justify-center rounded-[12px] text-ink-2 active:bg-surface-2"
+            >
+              <Icon name="archive" size={17} />
+            </button>
+          )}
+          <div className="flex">
             <Avatar
-              name={partner.profile?.display_name}
-              avatarUrl={partner.profile?.avatar_url}
-              partner
+              name={me?.profile?.display_name}
+              avatarUrl={me?.profile?.avatar_url}
               size={32}
               ring
               online
-              className="-ml-[9px]"
             />
-          )}
+            {partner && (
+              <Avatar
+                name={partner.profile?.display_name}
+                avatarUrl={partner.profile?.avatar_url}
+                partner
+                size={32}
+                ring
+                online
+                className="-ml-[9px]"
+              />
+            )}
+          </div>
         </div>
       </div>
 
@@ -202,128 +297,123 @@ export default function ChecklistsTab() {
         <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger">{error}</div>
       )}
 
+      {/* pb 留出 FAB 的高度，最後一張卡才不會被圓鈕蓋住（同文件匣） */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-[2px]">
-        {lists.length === 0 ? (
+        {visible.length === 0 ? (
           <div className="px-5 py-12 text-center text-[14px] leading-[1.7] text-ink-3">
-            還沒有清單。
-            <br />
-            按右下角「＋」建立行李、伴手禮
-            <br />
-            或任何你們要一起完成的清單。
+            {viewArchived ? (
+              '沒有封存的清單。'
+            ) : (
+              <>
+                還沒有清單。
+                <br />
+                按右下角「＋」建立行李、伴手禮
+                <br />
+                或任何你們要一起完成的清單。
+              </>
+            )}
           </div>
+        ) : viewArchived ? (
+          <CardGrid
+            lists={visible}
+            itemsByList={itemsByList}
+            onOpen={setOpenId}
+            onTogglePin={handleTogglePin}
+          />
         ) : (
-          <div className="flex flex-col gap-3">
-            {lists.map((l) => {
-              const its = itemsByList.get(l.id) ?? []
-              const total = its.filter((i) => i.kind === 'item').length
-              const done = its.filter((i) => i.kind === 'item' && i.is_checked).length
-              const pct = total === 0 ? 0 : Math.round((done / total) * 100)
-              return (
-                <button
-                  key={l.id}
-                  type="button"
-                  onClick={() => setOpenId(l.id)}
-                  className="w-full rounded-lg bg-surface px-4 py-[14px] text-left shadow-1 active:scale-[0.99]"
-                >
-                  <div className="mb-[9px] flex items-center gap-2">
-                    <span className="flex h-8 w-8 flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
-                      <Icon name="checklist" size={17} />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[16px] font-bold">{l.title}</span>
-                    <span className="num flex-none whitespace-nowrap text-[14px] font-extrabold text-primary-deep">
-                      {total === 0 ? '空清單' : `${done}/${total}`}
-                    </span>
-                  </div>
-                  <div className="h-[7px] overflow-hidden rounded-full bg-line">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-[400ms]"
-                      style={{
-                        width: `${pct}%`,
-                        background: 'linear-gradient(90deg, var(--primary), #9b8cf6)',
-                      }}
-                    />
-                  </div>
-                </button>
-              )
-            })}
-          </div>
+          <>
+            {pinned.length > 0 && (
+              <>
+                <SectionLabel>已釘選</SectionLabel>
+                <CardGrid
+                  lists={pinned}
+                  itemsByList={itemsByList}
+                  onOpen={setOpenId}
+                  onTogglePin={handleTogglePin}
+                />
+              </>
+            )}
+            {others.length > 0 && (
+              <>
+                {pinned.length > 0 && <SectionLabel className="mt-4">其他</SectionLabel>}
+                <CardGrid
+                  lists={others}
+                  itemsByList={itemsByList}
+                  onOpen={setOpenId}
+                  onTogglePin={handleTogglePin}
+                />
+              </>
+            )}
+          </>
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => setNewOpen(true)}
-        aria-label="新增清單"
-        className="absolute bottom-6 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
-      >
-        <Icon name="plus" size={26} />
-      </button>
-
-      {newOpen && <NewListSheet onCreate={handleCreate} onClose={() => setNewOpen(false)} />}
+      {/* 右下新增 FAB（同文件匣的上傳鈕）；封存檢視下不提供新增 */}
+      {!viewArchived && (
+        <button
+          type="button"
+          onClick={() => void handleCreate()}
+          aria-label="新增清單"
+          className="absolute bottom-6 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
+        >
+          <Icon name="plus" size={26} />
+        </button>
+      )}
     </div>
   )
 }
 
-// 新增清單：只問標題（分類改用清單內的小標題列，不必在這裡先想好結構）
-function NewListSheet({
-  onCreate,
-  onClose,
-}: {
-  onCreate: (title: string) => Promise<void>
-  onClose: () => void
-}) {
-  const [title, setTitle] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+// 無標題的清單在通知句與確認框裡要有個稱呼
+function listLabel(list: Checklist): string {
+  return list.title.trim() || '（無標題）'
+}
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    const trimmed = title.trim()
-    if (!trimmed || saving) return
-    setSaving(true)
-    setError(null)
-    try {
-      await onCreate(trimmed)
-      onClose()
-    } catch (err) {
-      setError(errMessage(err))
-      setSaving(false)
-    }
-  }
+// 標題與內容都空白 → 視為使用者沒真的寫什麼
+function isBlank(list: Checklist, listItems: ChecklistItem[]): boolean {
+  if (list.title.trim()) return false
+  return listItems.every((i) => !i.text.trim())
+}
 
+function SectionLabel({ children, className = '' }: { children: string; className?: string }) {
   return (
-    <Sheet onClose={onClose} className="pb-[34px]">
-      <div className="flex flex-none items-center justify-between px-[22px] pt-[6px]">
-        <h2 className="text-xl font-bold">新增清單</h2>
-        <button type="button" onClick={onClose} aria-label="關閉" className="text-ink-2">
-          <Icon name="x" size={20} />
-        </button>
-      </div>
-      <form className="min-h-0 overflow-y-auto px-[22px] pt-4" onSubmit={handleSubmit}>
-        <input
-          className={inputClassName}
-          placeholder="例如：宥宥的行李、伴手禮、出發前必辦"
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <div className="mb-3 mt-2 flex flex-wrap gap-2">
-          {['行李', '伴手禮', '必完成'].map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setTitle(s)}
-              className="rounded-full bg-surface-2 px-3 py-[6px] text-[13px] font-bold text-ink-2 active:bg-line"
-            >
-              {s}
-            </button>
+    <div
+      className={`mb-2 px-1 font-round text-[11px] font-bold uppercase tracking-[0.14em] text-ink-3 ${className}`}
+    >
+      {children}
+    </div>
+  )
+}
+
+// 兩欄瀑布流。用 JS 依序把卡片交錯分到兩欄，而不是 CSS multi-column——
+// 後者是「填滿左欄才換右欄」，卡片少的時候會全部疊在左邊，很怪。
+function CardGrid({
+  lists,
+  itemsByList,
+  onOpen,
+  onTogglePin,
+}: {
+  lists: Checklist[]
+  itemsByList: Map<string, ChecklistItem[]>
+  onOpen: (id: string) => void
+  onTogglePin: (list: Checklist) => void
+}) {
+  const cols: Checklist[][] = [[], []]
+  lists.forEach((l, i) => cols[i % 2].push(l))
+  return (
+    <div className="flex gap-3">
+      {cols.map((col, i) => (
+        <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
+          {col.map((l) => (
+            <ChecklistCard
+              key={l.id}
+              list={l}
+              items={itemsByList.get(l.id) ?? []}
+              onOpen={() => onOpen(l.id)}
+              onTogglePin={() => onTogglePin(l)}
+            />
           ))}
         </div>
-        {error && <p className="mb-3 text-[13px] text-danger">{error}</p>}
-        <Button type="submit" block disabled={!title.trim() || saving}>
-          <Icon name="plus" size={18} /> {saving ? '建立中…' : '建立清單'}
-        </Button>
-      </form>
-    </Sheet>
+      ))}
+    </div>
   )
 }

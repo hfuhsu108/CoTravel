@@ -1,0 +1,102 @@
+import type { Checklist, ChecklistItem } from '../../lib/types'
+import { cardBackground } from '../../lib/cardColors'
+import Icon from '../Icon'
+
+// 卡片上最多列幾項；超出的收成「還有 N 項」
+const PREVIEW_LIMIT = 8
+
+interface ChecklistCardProps {
+  list: Checklist
+  items: ChecklistItem[] // 已依 sort_order 排好
+  onOpen: () => void
+  onTogglePin: () => void
+}
+
+// 總覽的 Keep 式卡片：直接把內容攤在卡上（不再只有一條進度條），底色可換、右上角可釘選。
+export default function ChecklistCard({ list, items, onOpen, onTogglePin }: ChecklistCardProps) {
+  const checkable = items.filter((i) => i.kind === 'item')
+  const done = checkable.filter((i) => i.is_checked).length
+
+  // 一律照原順序（不把未勾選的挑到前面）：卡片與內頁看到的排列要一致，
+  // 否則點進去會發現順序跟卡片上不一樣
+  const preview = items.slice(0, PREVIEW_LIMIT)
+  const rest = items.length - preview.length
+
+  return (
+    <div
+      className="relative overflow-hidden rounded-lg shadow-1 ring-1 ring-[rgba(35,29,51,0.06)]"
+      style={{ background: cardBackground(list.color) }}
+    >
+      {/* 釘選鈕獨立於可點開的區塊之外（button 不可巢狀），故用 absolute 疊在右上 */}
+      <button
+        type="button"
+        onClick={onTogglePin}
+        aria-label={list.is_pinned ? '取消釘選' : '釘選'}
+        aria-pressed={list.is_pinned}
+        className={`absolute right-[4px] top-[4px] z-10 flex h-7 w-7 items-center justify-center rounded-full active:bg-[rgba(35,29,51,0.06)] ${
+          list.is_pinned ? 'text-primary-deep' : 'text-ink-4'
+        }`}
+      >
+        <Icon name="pinned" size={13} />
+      </button>
+
+      <button
+        type="button"
+        onClick={onOpen}
+        className="block w-full px-[13px] pb-[11px] pt-[9px] text-left active:opacity-80"
+      >
+        {list.title.trim() ? (
+          <h3 className="mb-[7px] line-clamp-2 pr-[26px] text-[16px] font-extrabold leading-[1.3]">
+            {list.title}
+          </h3>
+        ) : (
+          // 無標題時仍要把第一行內容讓開右上角的釘選鈕
+          <div className="h-[15px]" aria-hidden="true" />
+        )}
+
+        {items.length === 0 ? (
+          <p className="text-[13px] text-ink-4">（空白）</p>
+        ) : (
+          <div className="flex flex-col gap-[3px]">
+            {preview.map((it) =>
+              it.kind === 'heading' ? (
+                <span
+                  key={it.id}
+                  className="mt-[5px] line-clamp-1 text-[13.5px] font-extrabold text-ink first:mt-0"
+                >
+                  {it.text}
+                </span>
+              ) : (
+                <span
+                  key={it.id}
+                  className="flex items-start gap-[6px] text-[13px] leading-[1.45]"
+                  style={{ paddingLeft: it.indent === 1 ? 13 : 0 }}
+                >
+                  <span
+                    className={`mt-[3px] flex h-[11px] w-[11px] flex-none items-center justify-center rounded-[3px] border-[1.5px] ${
+                      it.is_checked ? 'border-primary bg-primary text-white' : 'border-ink-4'
+                    }`}
+                  >
+                    {it.is_checked && <Icon name="check" size={7} />}
+                  </span>
+                  <span className={`line-clamp-1 ${it.is_checked ? 'text-ink-4' : 'text-ink-2'}`}>
+                    {it.text || '　'}
+                  </span>
+                </span>
+              ),
+            )}
+            {rest > 0 && <span className="mt-[2px] text-[12px] font-bold text-ink-3">＋還有 {rest} 項</span>}
+          </div>
+        )}
+
+        {checkable.length > 0 && (
+          <div className="mt-[9px] text-right">
+            <span className="num text-[12px] font-extrabold text-primary-deep">
+              {done}/{checkable.length}
+            </span>
+          </div>
+        )}
+      </button>
+    </div>
+  )
+}

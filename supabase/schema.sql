@@ -811,6 +811,34 @@ create table if not exists checklists (
   created_at timestamptz default now()
 );
 
+-- 9a. Google Keep 化追加欄位：可上色、可釘選、可封存。
+--     既有列自動成為「未釘選、未封存、白底」，無需資料遷移。
+alter table checklists add column if not exists color text;                        -- null=預設白底，其餘存 hex（色票見前端 lib/cardColors）
+alter table checklists add column if not exists is_pinned boolean not null default false;
+alter table checklists add column if not exists is_archived boolean not null default false;
+
+-- 9a-2. 純文字型（kind='note' + body）已取消——文件匣的備忘錄已涵蓋這個需求，不必兩套。
+--       曾跑過含該欄位的版本：先把 note 的內文逐行轉成可勾選項目（不靜默丟內容），再移除兩欄。
+--       沒跑過的環境欄位本就不存在，整段自動略過。冪等，可重跑。
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'checklists' and column_name = 'kind'
+  ) then
+    execute $mig$
+      insert into checklist_items (checklist_id, trip_id, kind, text, sort_order)
+      select c.id, c.trip_id, 'item', btrim(l.value), l.ord - 1
+      from checklists c
+      cross join lateral unnest(string_to_array(coalesce(c.body, ''), E'\n'))
+        with ordinality as l(value, ord)
+      where c.kind = 'note' and btrim(l.value) <> ''
+    $mig$;
+  end if;
+end $$;
+alter table checklists drop column if exists kind;
+alter table checklists drop column if exists body;
+
 create table if not exists checklist_items (
   id uuid primary key default gen_random_uuid(),
   checklist_id uuid references checklists(id) on delete cascade,

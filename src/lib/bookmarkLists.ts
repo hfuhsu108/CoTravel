@@ -1,5 +1,6 @@
-// 景點清單 metadata（功能擴充）：清單本體仍是 items.tags 的「名稱」（保留多清單歸屬與
+// 書籤分組 metadata（功能擴充）：分組本體仍是 items.tags 的「名稱」（保留一個地點多分組與
 // 既有改名/合併邏輯）；本表以 (trip_id, name) 為鍵掛 icon/顏色，供地圖 marker 顯示。
+// 命名：地圖端一律稱「書籤」/「書籤分組」，「清單」一詞留給 checklists 那個功能。
 // 改名/刪除時連同 items 的 tag 一起改（重用 lists.ts 的 tag 變更）。
 import { supabase } from './supabase'
 import type { BookmarkList } from './types'
