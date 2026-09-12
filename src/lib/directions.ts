@@ -115,13 +115,15 @@ function friendlyError(code: string | undefined): Error | null {
 // 否則用座標。
 export type DirEndpoint = google.maps.Place | google.maps.LatLngLiteral
 
-// 回多條替代路線；查無路線（ZERO_RESULTS / NOT_FOUND）回 []；其餘失敗 throw（含 API 未啟用）。
+// 回多條替代路線；查無路線回 []；其餘失敗 throw（含 API 未啟用）。
+// 「查無」含兩種：① Google 明講 ZERO_RESULTS / NOT_FOUND ② transit 模式回了不含任何搭乘段的路線。
 export async function fetchDirectionsRoutes(
   routesLib: google.maps.RoutesLibrary,
   geometryLib: google.maps.GeometryLibrary,
   origin: DirEndpoint,
   destination: DirEndpoint,
   mode: DirectionsMode,
+  departAt?: Date | null,
 ): Promise<RouteOption[]> {
   const service = new routesLib.DirectionsService()
   try {
@@ -130,8 +132,16 @@ export async function fetchDirectionsRoutes(
       destination,
       travelMode: travelModeOf(mode),
       provideRouteAlternatives: true,
+      // 大眾運輸依班表而定，不帶時間 Google 一律以「現在」查——半夜規劃他國行程等於問凌晨的班次，
+      // 查無就退成全程步行。Google 不接受過去時刻，呼叫端只傳未來時刻（過去則傳 null）。
+      ...(mode === 'transit' && departAt ? { transitOptions: { departureTime: departAt } } : {}),
     })
-    return res.routes.map((route) => optionOf(route, geometryLib))
+    const options = res.routes.map((route) => optionOf(route, geometryLib))
+    // 日本等地 Google 不開放 transit 給第三方時，不一定回 ZERO_RESULTS——常見是回一條「全程步行」
+    // 的路線。照列出來使用者只會看到「步行 59 分」，誤以為沒有大眾運輸可搭。視同查無，
+    // 讓呼叫端改走內嵌消費版地圖（那邊查得到轉乘）。
+    if (mode === 'transit') return options.filter((o) => o.steps.some((s) => s.mode === 'transit'))
+    return options
   } catch (e) {
     const code = (e as { code?: string })?.code
     if (

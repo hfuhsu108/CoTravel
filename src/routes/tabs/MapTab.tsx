@@ -43,7 +43,7 @@ import {
 } from '../../lib/transports'
 import { ensureListsExist, listBookmarkLists } from '../../lib/bookmarkLists'
 import { logActivity } from '../../lib/activity'
-import { tzForCoords } from '../../lib/time'
+import { tzForCoords, instantFromDayMinutes } from '../../lib/time'
 import { computeDaySchedule } from '../../lib/schedule'
 import { computeDayWarnings } from '../../lib/scheduleWarnings'
 import { useTripRealtime } from '../../lib/tripRealtime'
@@ -86,6 +86,9 @@ const collisionDetection: CollisionDetection = (args) => {
 }
 
 type SearchState = { mode: 'add' | 'candidate'; targetItemId?: string } | null
+
+// 尚未排時間的路段，查大眾運輸班次的預設出發時刻（當地 09:00）：班次密集、貼近實際出遊
+const DEFAULT_TRANSIT_DEPART_MIN = 9 * 60
 
 // 畫面 2 地圖分頁：真實 Google Maps + 按天側欄。階段 2 核心畫面。
 export default function MapTab() {
@@ -434,6 +437,21 @@ export default function MapTab() {
   // 交通編輯：兩端項目 + 既有設定（由相鄰對推導）
   const transitFrom = transitEdit ? (items.find((i) => i.id === transitEdit.fromId) ?? null) : null
   const transitTo = transitEdit ? (items.find((i) => i.id === transitEdit.toId) ?? null) : null
+  // 大眾運輸的班次查詢基準：該天日期 + 上一站的離開時刻（三時間推算），未排時間則用當地 09:00。
+  // 不帶時間 Google 會以「現在」查班表，在台灣半夜規劃日本行程等於問凌晨的班次，查無會退成全程步行。
+  const transitDepart = useMemo(() => {
+    if (!transitFrom || !currentDay?.date) return null
+    const tz = transitFrom.timezone ?? tripTz
+    if (!tz) return null
+    const at = instantFromDayMinutes(
+      currentDay.date,
+      daySchedule.get(transitFrom.id)?.departure ?? DEFAULT_TRANSIT_DEPART_MIN,
+      tz,
+    )
+    // Google 不接受過去時刻；已過的日期退回不帶時間（等同以現在查）
+    return at && at.getTime() > Date.now() ? { at, tz } : null
+  }, [transitFrom, currentDay?.date, tripTz, daySchedule])
+
   const editingTransport = transitEdit
     ? (transportByPair.get(`${transitEdit.fromId}|${transitEdit.toId}`) ?? null)
     : null
@@ -1110,6 +1128,8 @@ export default function MapTab() {
             toItem={transitTo}
             transport={editingTransport}
             meId={meId}
+            departAt={transitDepart?.at ?? null}
+            departTz={transitDepart?.tz ?? null}
             onClose={() => setTransitEdit(null)}
             onSave={(payload) => handleSaveTransport(transitEdit.fromId, transitEdit.toId, payload)}
             onRemove={() =>

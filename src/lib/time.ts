@@ -72,6 +72,19 @@ export function tzLabel(tz: string, atISO?: string): string {
   return `${tzCity(tz)} · ${tzOffsetLabel(tz, atISO)}`
 }
 
+// 當天日期（'YYYY-MM-DD'）+ 距 00:00 的分鐘（三時間串接可能 >1440 而跨日）+ IANA 時區 → 絕對時刻。
+// 供大眾運輸查詢帶出發時間：不帶則 Google 一律以「現在」查班表，深夜規劃他國行程會查無班次。
+export function instantFromDayMinutes(dayDate: string, minutes: number, tz: string): Date | null {
+  const dt = DateTime.fromISO(dayDate, { zone: tz }).plus({ minutes })
+  return dt.isValid ? dt.toJSDate() : null
+}
+
+// 絕對時刻在指定時區的「M/D HH:MM」（顯示班次查詢基準用）。
+export function formatInstantZh(d: Date, tz: string): string {
+  const dt = DateTime.fromJSDate(d).setZone(tz)
+  return dt.isValid ? dt.toFormat('M/d HH:mm') : ''
+}
+
 // 時區在某日期的 UTC 偏移分鐘數（功能 4：跨站時間串接的時差修正）。atISO 省略則用現在。
 export function tzOffsetMinutes(tz: string, atISO?: string): number {
   const dt = atISO ? DateTime.fromISO(atISO, { zone: tz }) : DateTime.now().setZone(tz)

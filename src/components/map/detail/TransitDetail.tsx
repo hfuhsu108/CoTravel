@@ -8,6 +8,7 @@ import { listDocumentsByTransport } from '../../../lib/documents'
 import { errMessage } from '../../../lib/errMessage'
 import { env } from '../../../lib/env'
 import { useOnline } from '../../../lib/useOnline'
+import { formatInstantZh } from '../../../lib/time'
 import Icon from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
@@ -32,6 +33,9 @@ export interface TransitSavePayload {
 }
 
 interface TransitDetailProps {
+  // 大眾運輸的班次查詢基準（絕對時刻 + 當地時區）。null＝無法判定或已是過去，退回以「現在」查。
+  departAt?: Date | null
+  departTz?: string | null
   fromItem: Item
   toItem: Item
   transport: Transport | null // 既有設定（null = 新建）
@@ -89,6 +93,8 @@ export default function TransitDetail({
   toItem,
   transport,
   meId,
+  departAt = null,
+  departTz = null,
   onClose,
   onSave,
   onRemove,
@@ -189,7 +195,7 @@ export default function TransitDetail({
       // 有 place_id 用 placeId（Google 對到正式出入口，修正大型場所形心被導到錯站）
       const origin = fromItem.google_place_id ? { placeId: fromItem.google_place_id } : fromCoord
       const destination = toItem.google_place_id ? { placeId: toItem.google_place_id } : toCoord
-      const opts = await fetchDirectionsRoutes(routesLib, geometryLib, origin, destination, m)
+      const opts = await fetchDirectionsRoutes(routesLib, geometryLib, origin, destination, m, departAt)
       if (opts.length === 0) {
         // 大眾運輸查無：多半不是真的沒路線，而是該地區 Google 不開放 transit 給第三方 App
         if (m === 'transit') setTransitEmbed(true)
@@ -287,6 +293,7 @@ export default function TransitDetail({
   }
 
   const km = stats ? (stats.distance_m / 1000).toFixed(1) : null
+  const departBasis = departAt && departTz ? formatInstantZh(departAt, departTz) : null
 
   // 航班段（功能 5）：唯讀，導向文件→機票編輯（避免與機票分頁兩處編輯衝突）
   if (transport?.mode === 'flight') {
@@ -482,6 +489,10 @@ export default function TransitDetail({
             <div className="text-[12.5px] font-bold text-ink-3">
               點卡片在上方地圖預覽，再按「選這條路線」（共 {routeOptions.length} 條）
             </div>
+            {/* 班次隨時段差很多，標明基準才知道這個時間是算哪一班 */}
+            {mode === 'transit' && departBasis && (
+              <div className="text-[12px] text-ink-3">依 {departBasis} 出發查詢班次</div>
+            )}
             {routeOptions.map((opt, i) => (
               <RouteOptionCard
                 key={i}
@@ -601,7 +612,7 @@ function TransitEmbedFallback({
   return (
     <div className="mb-4">
       <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-[#b9762a]">
-        這個地區（如日本）Google 不提供大眾運輸路線給第三方 App。
+        查不到大眾運輸路線——這個地區（如日本）Google 不開放給第三方 App，或這段真的沒有班次。
         {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自定義」保存。' : ''}
       </div>
       {online && url ? (
