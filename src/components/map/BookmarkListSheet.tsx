@@ -3,6 +3,7 @@ import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
 import Sheet from '../ui/Sheet'
 import Icon from '../Icon'
+import PlacePhoto from './PlacePhoto'
 
 const UNTAGGED = '未分類' // 唯一的預設分組：尚未貼標籤的書籤都歸在這裡
 
@@ -93,7 +94,7 @@ export default function BookmarkListSheet({
             <Icon name="plus" size={15} /> 新增書籤
           </button>
         </div>
-        <p className="mb-3 text-[12.5px] text-ink-3">依清單分類收藏；加到行程後仍留在這裡。</p>
+        <p className="mb-3 text-[12.5px] text-ink-3">依書籤分組收藏；排入行程後仍會保留在這裡。</p>
 
         {bookmarks.length > 0 && (
           <div className="mb-3 flex flex-none gap-2 overflow-x-auto [scrollbar-width:none]">
@@ -227,15 +228,12 @@ function BookmarkRow({
           onClick={() => onOpenDetail(item)}
           className="flex-none active:opacity-80"
         >
-          {item.photo_url ? (
-            <img
-              src={item.photo_url}
-              alt={displayName(item)}
-              className="h-[52px] w-[52px] rounded-[13px] object-cover"
-            />
-          ) : (
-            <div className="ph ph-warm h-[52px] w-[52px] rounded-[13px]" />
-          )}
+          <PlacePhoto
+            item={item}
+            alt={displayName(item)}
+            className="h-[52px] w-[52px] rounded-[13px] object-cover"
+            fallback={<div className="ph ph-warm h-[52px] w-[52px] rounded-[13px]" />}
+          />
         </button>
         <div className="min-w-0 flex-1">
           <button
@@ -327,6 +325,8 @@ function BookmarkRow({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ',') {
+                // 注音選字的 Enter／標點不能當成加入；Safari 不支援 isComposing，要靠 keyCode 229 補
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
                 e.preventDefault()
                 addTag(draft)
               }

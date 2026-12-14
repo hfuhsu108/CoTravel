@@ -13,7 +13,8 @@ export default function PwaUpdateBanner() {
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-[200] flex items-center gap-3 bg-primary px-4 pb-3 text-white shadow-2"
+      // 佔版面而非 fixed 疊上去：浮在頂端會蓋住地圖返回鍵、旅程名與通知鈴
+      className="relative z-[200] flex flex-none items-center gap-3 bg-primary px-4 pb-3 text-white shadow-2"
       style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}
       role="status"
     >

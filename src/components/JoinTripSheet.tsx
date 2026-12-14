@@ -59,7 +59,7 @@ export default function JoinTripSheet({ onClose, onJoined }: JoinTripSheetProps)
             className={`${inputClassName} text-center font-round font-bold uppercase tracking-[0.3em]`}
           />
         </Field>
-        {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+        {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
         <Button variant="primary" block disabled={busy} onClick={handleJoin}>
           <Icon name="users" size={18} /> {busy ? '加入中…' : '加入伴侶'}
         </Button>

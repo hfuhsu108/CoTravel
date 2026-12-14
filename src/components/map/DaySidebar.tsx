@@ -70,15 +70,28 @@ export default function DaySidebar({
       )}
 
       <div className="flex items-center justify-between px-[18px] pb-3 pt-1">
-        <div>
+        <div className="min-w-0">
           <div className="text-[17px] font-extrabold">
             {day ? `${formatDayLabel(day.date)}・Day ${day.day_index}` : '行程'}
           </div>
-          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-ink-3">
-            <span>{items.length > 0 ? `${points.length} 個地點` : '尚無安排'}</span>
+          {/* 摘要與警示上下分行：同一行在 360px 寬會和右側三顆鍵搶寬而斷字 */}
+          <div className="flex flex-col items-start gap-1 text-[12.5px] font-semibold text-ink-3">
+            {/* 區域另計：只放區域的一天不可顯示成「0 個地點」 */}
+            <span className="whitespace-nowrap">
+              {items.length > 0
+                ? [
+                    points.length > 0 ? `${points.length} 個地點` : null,
+                    items.some((i) => i.type === 'area')
+                      ? `${items.filter((i) => i.type === 'area').length} 個區域`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || `${items.length} 個項目`
+                : '尚無安排'}
+            </span>
             {warningCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-[#b9762a]">
-                <Icon name="clock" size={11} /> {warningCount} 個提醒
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-warn-ink">
+                <Icon name="clock" size={11} /> {warningCount} 個行程警示
               </span>
             )}
           </div>
@@ -89,11 +102,15 @@ export default function DaySidebar({
               type="button"
               onClick={onOpenBookmarks}
               title="書籤"
+              aria-label={bookmarkCount > 0 ? `書籤，共 ${bookmarkCount} 筆` : '書籤'}
               className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-pink-deep shadow-1 active:scale-95"
             >
               <Icon name="heart" size={18} />
               {bookmarkCount > 0 && (
-                <span className="num absolute -right-[5px] -top-[5px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink px-1 text-[10px] font-extrabold text-white">
+                <span
+                  aria-hidden="true"
+                  className="num absolute -right-[5px] -top-[5px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink px-1 text-[10px] font-extrabold text-ink"
+                >
                   {bookmarkCount}
                 </span>
               )}
@@ -133,7 +150,7 @@ export default function DaySidebar({
               <span className="ph-label">這天還沒有行程</span>
             </div>
             <p className="max-w-[230px] text-sm leading-[1.55] text-ink-2">
-              用下方搜尋加入景點，或圈一個區域放候選店家。
+              點「加項目」搜尋地點，或圈選區域放候選店家。
             </p>
           </div>
         ) : (

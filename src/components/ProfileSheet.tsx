@@ -37,12 +37,12 @@ export default function ProfileSheet({ onClose }: { onClose: () => void }) {
         {user?.email && <p className="text-[13px] text-ink-3">{user.email}</p>}
       </div>
       <div className="px-4 pb-[34px] pt-[14px]">
-        {err && <p className="mb-2 text-center text-[13px] text-danger">{err}</p>}
+        {err && <p className="mb-2 text-center text-[13px] text-danger-ink">{err}</p>}
         <Button
           variant="plain"
           block
           disabled={busy}
-          className="bg-pink-soft text-danger"
+          className="bg-pink-soft text-danger-ink"
           onClick={handleSignOut}
         >
           {busy ? '登出中…' : '登出'}

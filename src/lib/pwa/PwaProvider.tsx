@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { confirmLeaveIfUnsaved } from '../unsavedGuard'
 
 // 集中管理 PWA 的「更新」與「安裝」狀態，設定頁只消費 usePwa()。
 // 更新採 prompt 模式（見 vite.config registerType）：偵測到新版不靜默重載，交使用者按鈕套用。
@@ -109,6 +110,8 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   }, [needRefresh])
 
   const applyUpdate = useCallback(() => {
+    // 更新會整頁重新載入：有未存內容先問（提示條與設定頁兩個入口共用）
+    if (!confirmLeaveIfUnsaved()) return
     // 觸發 skipWaiting 並重新載入到新版本
     void updateServiceWorker(true)
   }, [updateServiceWorker])

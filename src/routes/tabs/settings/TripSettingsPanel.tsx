@@ -153,7 +153,7 @@ export default function TripSettingsPanel() {
   return (
     <>
       {error && (
-        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">{error}</div>
+        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>
       )}
 
       <Field label="旅程名稱">
@@ -198,8 +198,9 @@ export default function TripSettingsPanel() {
         )}
       </Field>
 
-      <div className="flex gap-3">
-        <div className="flex-1">
+      {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
+      <div className="flex flex-col gap-3 min-[390px]:flex-row">
+        <div className="min-w-0 flex-1">
           <Field label="出發日">
             <input
               type="date"
@@ -255,7 +256,7 @@ export default function TripSettingsPanel() {
       {/* 危險區 */}
       <div className="mt-6 border-t border-line pt-4">
         {!danger ? (
-          <Button variant="plain" block onClick={() => setDanger(true)} className="!text-danger">
+          <Button variant="plain" block onClick={() => setDanger(true)} className="!text-danger-ink">
             <Icon name={isOwner ? 'trash' : 'back'} size={18} /> {isOwner ? '刪除旅程' : '退出旅程'}
           </Button>
         ) : (

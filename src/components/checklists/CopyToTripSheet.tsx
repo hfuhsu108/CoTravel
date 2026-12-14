@@ -99,7 +99,7 @@ export default function CopyToTripSheet({
             ))}
           </div>
         )}
-        {error && <p className="pt-3 text-center text-[13px] text-danger">{error}</p>}
+        {error && <p className="pt-3 text-center text-[13px] text-danger-ink">{error}</p>}
       </div>
     </Sheet>
   )

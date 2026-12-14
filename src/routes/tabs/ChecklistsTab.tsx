@@ -31,6 +31,8 @@ export default function ChecklistsTab() {
   const [lists, setLists] = useState<Checklist[]>([])
   const [items, setItems] = useState<ChecklistItem[]>([])
   const [loading, setLoading] = useState(true)
+  // 是否至少成功載入過一次：初載失敗時不可顯示「還沒有清單」，會被誤會成資料被清空
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
@@ -45,6 +47,7 @@ export default function ChecklistsTab() {
       const [ls, its] = await Promise.all([listChecklists(tripId), listAllChecklistItems(tripId)])
       setLists(ls)
       setItems(its)
+      setLoaded(true)
       setError(null)
     } catch (e) {
       if (!silent) setError(errMessage(e))
@@ -198,6 +201,25 @@ export default function ChecklistsTab() {
     return <div className="flex h-full items-center justify-center text-ink-3">載入中…</div>
   }
 
+  if (!loaded) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+        <p className="text-[14px] leading-[1.7] text-danger-ink">
+          清單載入失敗{error ? `：${error}` : ''}
+          <br />
+          原有資料沒有被刪除。
+        </p>
+        <button
+          type="button"
+          onClick={() => void loadAll()}
+          className="rounded-[12px] bg-primary px-4 py-[9px] text-[14px] font-bold text-white"
+        >
+          重試
+        </button>
+      </div>
+    )
+  }
+
   // 清單內頁（頁內切換，不另開路由：返回時不會離開分頁、捲動位置也單純）
   if (openList) {
     const openItems = itemsByList.get(openList.id) ?? []
@@ -276,7 +298,6 @@ export default function ChecklistsTab() {
               avatarUrl={me?.profile?.avatar_url}
               size={32}
               ring
-              online
             />
             {partner && (
               <Avatar
@@ -285,7 +306,6 @@ export default function ChecklistsTab() {
                 partner
                 size={32}
                 ring
-                online
                 className="-ml-[9px]"
               />
             )}
@@ -294,7 +314,7 @@ export default function ChecklistsTab() {
       </div>
 
       {error && (
-        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger">{error}</div>
+        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger-ink">{error}</div>
       )}
 
       {/* pb 留出 FAB 的高度，最後一張卡才不會被圓鈕蓋住（同文件匣） */}

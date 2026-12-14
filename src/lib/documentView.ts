@@ -23,3 +23,15 @@ export async function cacheDocument(path: string): Promise<void> {
   const blob = await storage.download(path)
   await cacheDoc(path, blob)
 }
+
+// 上傳後順手下載到本機：失敗不擋上傳（檔案已在雲端），回傳是否成功讓呼叫端告知使用者
+export async function tryCacheDocument(path: string | null | undefined): Promise<boolean> {
+  if (!path) return false
+  try {
+    await cacheDocument(path)
+    return true
+  } catch (e) {
+    console.warn('[documentView] 離線下載失敗，文件仍已上傳', e)
+    return false
+  }
+}

@@ -1,4 +1,10 @@
-import type { ChangeEvent } from 'react'
+import { useState, type ChangeEvent } from 'react'
+
+// 表單送出前用：只接受已正規化的 'HH:MM'（時 0–23、分 0–59）
+export function isTime24(v: string): boolean {
+  const m = /^(\d{2}):(\d{2})$/.exec(v)
+  return !!m && Number(m[1]) <= 23 && Number(m[2]) <= 59
+}
 
 interface Time24FieldProps {
   value: string // 'HH:MM' 或 ''
@@ -21,11 +27,14 @@ function formatTyping(raw: string): string {
   }
   let d = raw.replace(/\D/g, '').slice(0, 4)
   if (d.length === 1 && Number(d) > 2) d = `0${d}`
+  // 無冒號卻一次來 3 碼＝貼上或自動填入（逐字打在第 3 碼前已補冒號）→ 讀成 H:MM（930→09:30）
+  if (d.length === 3) return `0${d[0]}:${d.slice(1)}`
   return d.length <= 2 ? d : `${d.slice(0, 2)}:${d.slice(2)}`
 }
 
-// blur 正規化為合法 24h 'HH:MM'（時 0–23、分 0–59、補零）；空白回 ''。同樣尊重冒號。
-function normalize(v: string): string {
+// blur 正規化為合法 24h 'HH:MM'（補零）；空白回 ''。同樣尊重冒號。
+// 超出範圍回 null：夾成 23:59 等於默默改約，讓使用者自己改。
+function normalize(v: string): string | null {
   if (!v.replace(/\D/g, '')) return ''
   let hPart: string
   let mPart: string
@@ -35,11 +44,13 @@ function normalize(v: string): string {
     mPart = v.slice(colon + 1).replace(/\D/g, '') || '0'
   } else {
     const d = v.replace(/\D/g, '').slice(0, 4)
-    hPart = d.length <= 2 ? d : d.slice(0, 2)
-    mPart = d.length <= 2 ? '0' : d.slice(2)
+    const hLen = d.length === 3 ? 1 : 2 // 3 碼同 formatTyping 讀成 H:MM
+    hPart = d.length <= 2 ? d : d.slice(0, hLen)
+    mPart = d.length <= 2 ? '0' : d.slice(hLen)
   }
-  const h = Math.min(23, Number.parseInt(hPart, 10) || 0)
-  const m = Math.min(59, Number.parseInt(mPart, 10) || 0)
+  const h = Number.parseInt(hPart, 10) || 0
+  const m = Number.parseInt(mPart, 10) || 0
+  if (h > 23 || m > 59) return null
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
@@ -55,26 +66,42 @@ export default function Time24Field({
   placeholder = '--:--',
   ariaLabel,
 }: Time24FieldProps) {
+  const [invalid, setInvalid] = useState(false)
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
+    setInvalid(false)
     onChange(formatTyping(e.target.value))
   }
   function handleBlur() {
     const n = normalize(value)
+    // 無效時保留使用者打的字、不 commit——已存的時刻維持原樣
+    if (n === null) {
+      setInvalid(true)
+      return
+    }
     if (n !== value) onChange(n)
     onCommit?.(n)
   }
   return (
-    <input
-      type="text"
-      inputMode="numeric"
-      value={value}
-      disabled={disabled}
-      placeholder={placeholder}
-      maxLength={5}
-      aria-label={ariaLabel}
-      onChange={handleChange}
-      onBlur={handleBlur}
-      className={className}
-    />
+    <span className="flex flex-col items-start">
+      <input
+        type="text"
+        inputMode="numeric"
+        value={value}
+        disabled={disabled}
+        placeholder={placeholder}
+        maxLength={5}
+        aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        onChange={handleChange}
+        onBlur={handleBlur}
+        className={className}
+        style={invalid ? { borderColor: 'var(--danger)' } : undefined}
+      />
+      {invalid && (
+        <span role="alert" className="mt-1 text-[11.5px] font-semibold text-danger-ink">
+          時間無效（00:00–23:59），尚未儲存
+        </span>
+      )}
+    </span>
   )
 }

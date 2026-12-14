@@ -11,6 +11,7 @@ import LinkedDocs from '../docs/LinkedDocs'
 import DocLinkSheet from '../docs/DocLinkSheet'
 import { DetailHead, InfoRow, Eyebrow } from './detail/parts'
 import TagEditor from './detail/TagEditor'
+import PlacePhoto from './PlacePhoto'
 
 interface BookmarkDetailSheetProps {
   item: Item
@@ -106,17 +107,16 @@ export default function BookmarkDetailSheet({
   return (
     <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
       <div className="relative flex-none">
-        {item.photo_url ? (
-          <img
-            src={item.photo_url}
-            alt={displayName(item)}
-            className="h-[210px] w-full object-cover"
-          />
-        ) : (
-          <div className="ph flex h-[210px] items-center justify-center">
-            <span className="ph-label">{displayName(item)}</span>
-          </div>
-        )}
+        <PlacePhoto
+          item={item}
+          alt={displayName(item)}
+          className="h-[210px] w-full object-cover"
+          fallback={
+            <div className="ph flex h-[210px] items-center justify-center">
+              <span className="ph-label">{displayName(item)}</span>
+            </div>
+          }
+        />
 
         <button
           type="button"
@@ -155,6 +155,8 @@ export default function BookmarkDetailSheet({
                 onBlur={saveAlias}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
+                    // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     e.preventDefault()
                     saveAlias()
                   } else if (e.key === 'Escape') {
@@ -290,7 +292,7 @@ export default function BookmarkDetailSheet({
                   .finally(() => setBusy(false))
               }
             }}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger active:scale-[0.98] disabled:opacity-50"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
             style={{ background: 'var(--pink-soft)' }}
           >
             <Icon name="trash" size={16} /> 移除書籤

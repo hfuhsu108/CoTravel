@@ -10,6 +10,8 @@
   --pink: #f08fb0;
 
   --primary-deep: color-mix(in srgb, var(--primary) 80%, #1e1340);
+  /* 實心按鈕/選取態（Tailwind 的 bg-primary、text-primary）：白字對比 ≥4.5 */
+  --primary-solid: color-mix(in srgb, var(--primary) 85%, #1e1340);
   --primary-soft: color-mix(in srgb, var(--primary) 15%, #fff);
   --primary-softer: color-mix(in srgb, var(--primary) 7%, #fff);
   --pink-deep: color-mix(in srgb, var(--pink) 76%, #3a1426);
@@ -23,14 +25,19 @@
 
   --ink: #231d33;
   --ink-2: #5b5470;
-  --ink-3: #938cab;
+  /* 原 #938cab 對白僅 3.19:1，次要小字在戶外看不清；調深到 5.08:1 */
+  --ink-3: #716a8a;
   --ink-4: #bdb7cf;
 
   --ok: #3bb98f;
   --ok-soft: #e3f6ee;
   --warn: #f0a04b;
   --warn-soft: #fdf0e0;
+  /* 警告文字：對 --warn-soft 4.95:1（原寫死的 #b9762a 只有 3.29:1） */
+  --warn-ink: #985920;
   --danger: #e8607a;
+  /* 錯誤「文字」用深紅：--danger 對白僅 3.29:1；此色對白及 11 種清單卡底色皆 ≥5.61 */
+  --danger-ink: #a51d38;
 
   --map-bg: #eef2ee;
   --map-water: #bfe0e8;
@@ -67,6 +74,17 @@
     background: var(--bg);
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 系統設定「減少動態效果」時，轉場改為瞬間完成 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 
   /* 數字/Logo 用圓體，含等寬數字 */

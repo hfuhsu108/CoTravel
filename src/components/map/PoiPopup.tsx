@@ -84,7 +84,7 @@ export default function PoiPopup({ poi, dayLabel, onClose, onAdd }: PoiPopupProp
               </button>
             </div>
 
-            {error && <p className="mt-[8px] text-[12px] text-danger">{error}</p>}
+            {error && <p className="mt-[8px] text-[12px] text-danger-ink">{error}</p>}
           </div>
         </div>
       </div>

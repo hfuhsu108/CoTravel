@@ -73,11 +73,7 @@ import PlaceSearch, { type PickKind, type PickedPlace } from '../../components/m
 import AddAreaSheet from '../../components/map/AddAreaSheet'
 import NotificationsSheet from '../../components/NotificationsSheet'
 import OfflineItinerary from '../../components/map/OfflineItinerary'
-
-function todayStr(): string {
-  const n = new Date()
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
-}
+import { initialDayId, rememberDayId } from '../../lib/selectedDay'
 
 // 拖拉碰撞：指標所在的放置區優先（精準命中 Day 分頁 / 卡片），否則退回最近中心
 const collisionDetection: CollisionDetection = (args) => {
@@ -106,6 +102,9 @@ export default function MapTab() {
   const [transports, setTransports] = useState<Transport[]>([])
   const [listMetas, setListMetas] = useState<BookmarkList[]>([])
   const [currentDayId, setCurrentDayId] = useState<string | null>(null)
+  useEffect(() => {
+    rememberDayId(tripId, currentDayId)
+  }, [tripId, currentDayId])
   const [collapsed, setCollapsed] = useState(false)
   const [showRoute, setShowRoute] = useState(true)
   const [loading, setLoading] = useState(true)
@@ -164,8 +163,7 @@ export default function MapTab() {
         setCandidates(cands)
         setTransports(trs)
         setListMetas(lists)
-        const today = todayStr()
-        setCurrentDayId(d.find((x) => x.date === today)?.id ?? d[0]?.id ?? null)
+        setCurrentDayId(initialDayId(tripId, d))
       } catch (e) {
         // navigator 判定離線 → 用本機快取進唯讀模式（不顯示錯誤，交給 !online 分支渲染 OfflineItinerary）
         if (!navigator.onLine) {
@@ -178,9 +176,7 @@ export default function MapTab() {
               setCandidates(snap.candidates)
               setTransports(snap.transports)
               setListMetas(snap.listMetas)
-              setCurrentDayId(
-                snap.days.find((x) => x.date === todayStr())?.id ?? snap.days[0]?.id ?? null,
-              )
+              setCurrentDayId(initialDayId(tripId, snap.days))
             }
           } catch (cacheErr) {
             console.warn('[map] 讀取離線快取失敗', cacheErr)
@@ -873,19 +869,21 @@ export default function MapTab() {
         items={items}
         candidates={candidates}
         transports={transports}
+        currentDayId={currentDayId}
+        onSelectDay={selectDay}
       />
     )
   }
   if (error && !trip) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-        <p className="text-sm text-danger">{error}</p>
+        <p className="text-sm text-danger-ink">{error}</p>
       </div>
     )
   }
   if (!env.googleMapsApiKey) {
     return (
-      <div className="flex h-full items-center justify-center px-8 text-center text-sm text-danger">
+      <div className="flex h-full items-center justify-center px-8 text-center text-sm text-danger-ink">
         缺少 Google Maps 金鑰，請在 .env 設定 VITE_GOOGLE_MAPS_API_KEY。
       </div>
     )
@@ -967,8 +965,9 @@ export default function MapTab() {
               />
             )}
 
+            {/* 右側留 56px 給定位鍵，兩者同列不重疊 */}
             <div
-              className="pointer-events-none absolute inset-x-0 z-30 px-3"
+              className="pointer-events-none absolute inset-x-0 z-30 pl-3 pr-[64px]"
               style={{ top: 'calc(env(safe-area-inset-top) + 58px)' }}
             >
               <div className="pointer-events-auto">
@@ -988,7 +987,7 @@ export default function MapTab() {
               disabled={locating}
               aria-label="定位目前位置"
               className="absolute right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-surface shadow-3 active:scale-95 disabled:opacity-60"
-              style={{ top: 'calc(env(safe-area-inset-top) + 100px)' }}
+              style={{ top: 'calc(env(safe-area-inset-top) + 70px)' }}
             >
               {locating ? (
                 <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />

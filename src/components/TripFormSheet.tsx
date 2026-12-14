@@ -145,8 +145,9 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
                 )}
               </Field>
 
-              <div className="flex gap-3">
-                <div className="flex-1">
+              {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
+              <div className="flex flex-col gap-3 min-[390px]:flex-row">
+                <div className="min-w-0 flex-1">
                   <Field label="出發日">
                     <input
                       type="date"
@@ -177,7 +178,7 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
               )}
 
               {dateWarning && <p className="mb-2 text-[13px] text-warn">{dateWarning}</p>}
-              {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+              {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             </div>
             <div className="px-[22px] pb-[34px] pt-2">
               <Button variant="primary" block disabled={busy} onClick={handleSubmit}>

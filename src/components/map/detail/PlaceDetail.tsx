@@ -49,7 +49,7 @@ export default function PlaceDetail({
   const itemDate = days.find((d) => d.id === item.day_id)?.date
   const showTz = !!itemTz && !!tripTz && itemTz !== tripTz
 
-  const live = useLivePlaceDetails(item.google_place_id)
+  const live = useLivePlaceDetails(item.google_place_id, itemDate)
   const [time, setTime] = useState(item.scheduled_time?.slice(0, 5) ?? '') // 抵達
   const [stay, setStay] = useState(item.stay_minutes != null ? String(item.stay_minutes) : '')
   const [departure, setDeparture] = useState(item.departure_time?.slice(0, 5) ?? '')
@@ -116,6 +116,8 @@ export default function PlaceDetail({
               onBlur={saveAlias}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
+                  // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   e.preventDefault()
                   saveAlias()
                 } else if (e.key === 'Escape') {
@@ -222,7 +224,7 @@ export default function PlaceDetail({
           {showTz && itemTz && (
             <span
               title={tzLabel(itemTz, itemDate)}
-              className="mb-1 rounded-full bg-warn-soft px-[9px] py-[3px] text-[11px] font-bold text-[#b9762a]"
+              className="mb-1 rounded-full bg-warn-soft px-[9px] py-[3px] text-[11px] font-bold text-warn-ink"
             >
               {tzOffsetLabel(itemTz, itemDate)}
             </span>
@@ -240,7 +242,7 @@ export default function PlaceDetail({
             {warnings.map((w) => (
               <p
                 key={w}
-                className="flex items-start gap-[6px] text-[12.5px] font-semibold text-[#b9762a]"
+                className="flex items-start gap-[6px] text-[12.5px] font-semibold text-warn-ink"
               >
                 <Icon name="clock" size={13} className="mt-[1px] flex-none" /> {w}
               </p>

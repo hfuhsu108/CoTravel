@@ -25,6 +25,9 @@ self.addEventListener('notificationclick', (event) => {
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
         if (client.url.includes('/CoTravel/') && 'focus' in client) {
+          // 已開的視窗只換 hash（交給 App 內路由），不整頁重載，避免吃掉未存的輸入
+          const hashAt = url.indexOf('#')
+          if (hashAt >= 0) client.postMessage({ type: 'open-hash', hash: url.slice(hashAt) })
           return client.focus()
         }
       }

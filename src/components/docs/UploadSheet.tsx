@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import type { Document, DocumentCategory } from '../../lib/types'
 import { createNote, uploadDocument } from '../../lib/documents'
-import { cacheDocument } from '../../lib/documentView'
+import { tryCacheDocument } from '../../lib/documentView'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import Sheet from '../ui/Sheet'
+import Sheet, { confirmDiscard } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
 import { DOC_TABS } from './docMeta'
@@ -12,7 +12,7 @@ import { DOC_TABS } from './docMeta'
 interface UploadSheetProps {
   tripId: string
   defaultCategory: DocumentCategory
-  onUploaded: (doc: Document, cached: boolean) => void
+  onUploaded: (doc: Document, cached: boolean, cacheFailed?: boolean) => void
   onClose: () => void
 }
 
@@ -51,17 +51,9 @@ export default function UploadSheet({
     setError(null)
     try {
       const doc = await uploadDocument({ trip_id: tripId, category, file })
-      let cached = false
-      if (downloadOffline) {
-        // 離線快取失敗不擋上傳（檔案已在雲端）：標記為未快取，使用者可稍後手動下載
-        try {
-          await cacheDocument(doc.storage_path as string)
-          cached = true
-        } catch (e) {
-          console.warn('[UploadSheet] 離線快取失敗，文件仍已上傳', e)
-        }
-      }
-      onUploaded(doc, cached)
+      // 離線快取失敗不擋上傳（檔案已在雲端）：回報給文件匣告知使用者，可稍後手動下載
+      const cached = downloadOffline ? await tryCacheDocument(doc.storage_path) : false
+      onUploaded(doc, cached, downloadOffline && !cached)
     } catch (e) {
       setError(errMessage(e))
       setBusy(false)
@@ -86,15 +78,18 @@ export default function UploadSheet({
   }
 
   const submitDisabled = busy || (mode === 'file' ? !file : !title.trim())
+  const dirty = !!file || !!title.trim() || !!noteContent.trim()
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={onClose} dirty={dirty}>
       <div className="flex min-h-0 flex-col px-[22px] pb-[34px] pt-2">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-xl font-bold">新增文件</h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              if (confirmDiscard(dirty)) onClose()
+            }}
             aria-label="關閉"
             className="flex h-8 w-8 items-center justify-center text-ink-3"
           >
@@ -195,7 +190,7 @@ export default function UploadSheet({
         </div>
 
         {error && (
-          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {error}
           </div>
         )}

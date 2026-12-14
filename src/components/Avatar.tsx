@@ -27,12 +27,14 @@ export default function Avatar({
 }: AvatarProps) {
   return (
     <div
-      className={`relative flex flex-none items-center justify-center overflow-visible rounded-full font-round font-bold text-white ${className}`}
+      className={`relative flex flex-none items-center justify-center overflow-visible rounded-full font-round font-bold ${className}`}
       style={{
         width: size,
         height: size,
         fontSize: Math.max(11, size * 0.42),
         background: partner ? 'var(--pink)' : 'var(--primary)',
+        // 白字對粉底只有 2.27:1，夥伴首字改深字（7.15:1）；主色底維持白字
+        color: partner ? 'var(--ink)' : '#fff',
         boxShadow: ring ? '0 0 0 2px var(--surface)' : undefined,
       }}
     >

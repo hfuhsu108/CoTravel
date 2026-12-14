@@ -31,6 +31,27 @@ import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
 import { DOC_TABS } from '../../components/docs/docMeta'
 
 // 畫面 4 文件匣：四分類上傳/瀏覽 + 離線快取（IndexedDB）。連結在行程/交通詳情頁管理（多對多）。
+function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="flex items-center justify-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-4 text-[13px] leading-[1.5] text-ink-2">
+      {what}讀取失敗（原資料沒有被刪除）
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-[10px] bg-primary px-3 py-[6px] text-[13px] font-bold text-white"
+      >
+        重試
+      </button>
+    </div>
+  )
+}
+
+function formatSyncTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '未知時間'
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export default function DocsTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
@@ -49,7 +70,20 @@ export default function DocsTab() {
 
   const online = useOnline()
   const [offlinePreview, setOfflinePreview] = useState(false)
-  const effectiveOffline = !online || offlinePreview
+  // 網路看似可用但查詢失敗、改用快照顯示：同樣是唯讀，頁首不可再寫「線上」
+  const [snapshotAt, setSnapshotAt] = useState<string | null>(null)
+  const effectiveOffline = !online || offlinePreview || snapshotAt !== null
+  const [reloadKey, setReloadKey] = useState(0)
+  // 非阻斷提示（例：已上傳但這台裝置離線下載失敗）；與整頁 error 分開
+  const [notice, setNotice] = useState<string | null>(null)
+  const [loadedOnline, setLoadedOnline] = useState(false)
+  const [snapshotFailed, setSnapshotFailed] = useState(false)
+  const [snapshotRetry, setSnapshotRetry] = useState(0)
+  // 航班/住宿各自讀取：失敗要能和「成功但零筆」分開，不可誤報「尚無」
+  const [flightsError, setFlightsError] = useState(false)
+  const [lodgingsError, setLodgingsError] = useState(false)
+  const reloadFlightsRef = useRef<() => Promise<void>>(async () => {})
+  const reloadLodgingsRef = useRef<() => Promise<void>>(async () => {})
 
   const [uploadOpen, setUploadOpen] = useState(false)
   const [actionDoc, setActionDoc] = useState<Document | null>(null)
@@ -86,15 +120,8 @@ export default function DocsTab() {
         setDocuments(docs)
         setLinkCounts(counts)
         setCachedPaths(new Set(cached))
-        // 留一份中繼資料快照，離線開文件匣時還原清單（已下載的檔案才打得開）
-        void saveDocsSnapshot(tripId, {
-          members: trip.members,
-          tripStart: trip.start_date,
-          tripEnd: trip.end_date,
-          documents: docs,
-          linkCounts: [...counts.entries()],
-          cachedAt: new Date().toISOString(),
-        })
+        setSnapshotAt(null)
+        setLoadedOnline(true)
       } catch (e) {
         // 網路失敗：用快照唯讀還原清單；已快取路徑是本機狀態，另行讀取
         // （上面 Promise.all 整包 reject，cached 沒拿到）
@@ -105,6 +132,7 @@ export default function DocsTab() {
           setTripEnd(snap.tripEnd)
           setDocuments(snap.documents)
           setLinkCounts(new Map(snap.linkCounts))
+          setSnapshotAt(snap.cachedAt)
           try {
             setCachedPaths(new Set(await listCachedPaths()))
           } catch {
@@ -121,7 +149,39 @@ export default function DocsTab() {
     return () => {
       active = false
     }
-  }, [tripId])
+  }, [tripId, reloadKey])
+
+  // 離線清單快照跟著線上清單走：上傳、附檔、改名、刪除、即時同步後都覆寫，
+  // 否則剛上傳的檔案雖已下載到本機，斷線重進時清單裡卻沒有那一列。
+  // 只在資料來自線上時寫（snapshotAt !== null 代表畫面本身就是舊快照）。
+  useEffect(() => {
+    if (!loadedOnline || snapshotAt !== null) return
+    saveDocsSnapshot(tripId, {
+      members,
+      tripStart,
+      tripEnd,
+      documents,
+      linkCounts: [...linkCounts.entries()],
+      cachedAt: new Date().toISOString(),
+    })
+      .then(() => setSnapshotFailed(false))
+      .catch((e) => {
+        console.warn('[docs] 離線清單寫入失敗', e)
+        setSnapshotFailed(true)
+      })
+  }, [loadedOnline, snapshotAt, tripId, members, tripStart, tripEnd, documents, linkCounts, snapshotRetry])
+
+  // 連線恢復（離線轉線上的那一刻）：文件、航班、住宿一起重抓，
+  // 否則斷線時沒載到的航班/住宿會在恢復後誤報為「尚無」
+  const wasOnlineRef = useRef(online)
+  useEffect(() => {
+    const cameBack = online && !wasOnlineRef.current
+    wasOnlineRef.current = online
+    if (!cameBack) return
+    if (snapshotAt !== null) setReloadKey((k) => k + 1)
+    void reloadFlightsRef.current()
+    void reloadLodgingsRef.current()
+  }, [online, snapshotAt])
 
   // Realtime：documents 變更（多半是對方上傳/刪除）→ 靜默 refetch，不閃 loading。
   // cachedPaths 是本機 IndexedDB 狀態，與遠端變更無關、不重讀。
@@ -167,10 +227,13 @@ export default function DocsTab() {
         }),
       )
       setFlightTickets(new Map(entries))
+      setFlightsError(false)
     } catch (e) {
       console.warn('[docs] 航班載入失敗', e)
+      setFlightsError(true)
     }
   }, [tripId])
+  reloadFlightsRef.current = reloadFlights
 
   useEffect(() => {
     void reloadFlights()
@@ -204,7 +267,18 @@ export default function DocsTab() {
     else if (ticket.storage_path) void openDocument(ticket.storage_path)
   }
 
-  async function handleFlightSaved() {
+  // 表單附檔已嘗試下載到本機：重讀本機快取清單，失敗則告知
+  async function afterAttachmentSaved(cacheFailed?: boolean) {
+    try {
+      setCachedPaths(new Set(await listCachedPaths()))
+    } catch (e) {
+      console.warn('[docs] 讀取本機快取清單失敗', e)
+    }
+    if (cacheFailed) setNotice('附檔已上傳，但這台裝置離線下載失敗。可在下方文件點開後按「下載供離線使用」重試。')
+  }
+
+  async function handleFlightSaved(cacheFailed?: boolean) {
+    await afterAttachmentSaved(cacheFailed)
     await reloadFlights()
     // 機票檔上傳會新增文件，刷新文件清單與連結數
     try {
@@ -220,10 +294,13 @@ export default function DocsTab() {
   const reloadLodgings = useCallback(async () => {
     try {
       setLodgings(await listLodgings(tripId))
+      setLodgingsError(false)
     } catch (e) {
       console.warn('[docs] 住宿載入失敗', e)
+      setLodgingsError(true)
     }
   }, [tripId])
+  reloadLodgingsRef.current = reloadLodgings
 
   useEffect(() => {
     void reloadLodgings()
@@ -246,7 +323,8 @@ export default function DocsTab() {
     logActivity(tripId, meId, 'item_remove', `刪除了住宿「${lodging.name}」`)
   }
 
-  async function handleLodgingSaved() {
+  async function handleLodgingSaved(cacheFailed?: boolean) {
+    await afterAttachmentSaved(cacheFailed)
     await reloadLodgings()
     try {
       const docs = await listDocuments(tripId)
@@ -267,22 +345,34 @@ export default function DocsTab() {
   }, [documents])
 
   const byTab = useMemo(() => documents.filter((d) => d.category === tab), [documents, tab])
+  const byTabFiles = byTab.filter((d) => d.kind === 'file')
+  const cachedInTab = byTabFiles.filter((d) => cachedPaths.has(d.storage_path ?? '')).length
   // 離線：已快取的檔案與所有備忘錄（內文隨列載入）在前、未快取檔案灰階在後；線上：全部正常顯示
   const isViewable = (d: Document) => d.kind === 'note' || cachedPaths.has(d.storage_path ?? '')
   const visible = effectiveOffline ? byTab.filter(isViewable) : byTab
   const grayed = effectiveOffline ? byTab.filter((d) => !isViewable(d)) : []
 
+  // 離線/預覽時改名、分類、下載、刪除都不會成功：已下載的直接開，未下載的只說明原因
   function openDoc(d: Document) {
     if (d.kind === 'note') setViewerDoc(d)
-    else setActionDoc(d)
+    else if (!effectiveOffline) setActionDoc(d)
+    else if (d.storage_path && cachedPaths.has(d.storage_path))
+      void openDocument(d.storage_path).catch((e) => setNotice(errMessage(e)))
+    else
+      setNotice(
+        offlinePreview && online
+          ? `「${d.file_name}」尚未下載到這台裝置。結束離線預覽後點開它，按「下載供離線使用」。`
+          : `「${d.file_name}」尚未下載到這台裝置，連上網路後才能開啟或下載。`,
+      )
   }
 
-  function handleUploaded(doc: Document, cached: boolean) {
+  function handleUploaded(doc: Document, cached: boolean, cacheFailed?: boolean) {
     setDocuments((prev) => [doc, ...prev])
     if (cached && doc.storage_path) {
       const path = doc.storage_path
       setCachedPaths((prev) => new Set(prev).add(path))
     }
+    if (cacheFailed) setNotice('文件已上傳，但這台裝置離線下載失敗。可點開文件按「下載供離線使用」重試。')
     setTab(doc.category)
     setUploadOpen(false)
     logActivity(
@@ -354,7 +444,7 @@ export default function DocsTab() {
   }
   if (error) {
     return (
-      <div className="flex h-full items-center justify-center px-8 text-center text-sm text-danger">
+      <div className="flex h-full items-center justify-center px-8 text-center text-sm text-danger-ink">
         {error}
       </div>
     )
@@ -367,23 +457,25 @@ export default function DocsTab() {
         <h1 className="text-[26px] font-bold tracking-[-0.02em]">文件匣</h1>
         <button
           type="button"
-          disabled={!online}
+          disabled={!online || snapshotAt !== null}
           onClick={() => setOfflinePreview((v) => !v)}
-          title="離線模式"
+          title={offlinePreview ? '結束離線預覽' : '預覽這台裝置離線時能看到的內容'}
           className="inline-flex items-center gap-[7px] rounded-[13px] border px-3 py-2 text-[12.5px] font-bold disabled:opacity-90"
           style={
             effectiveOffline
-              ? { color: '#b9762a', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }
+              ? { color: 'var(--warn-ink)', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }
               : { color: 'var(--ink-2)', background: 'var(--surface)', borderColor: 'var(--line)' }
           }
         >
           <Icon name={effectiveOffline ? 'cloudoff' : 'cloud'} size={18} />
-          <span className="whitespace-nowrap">{effectiveOffline ? '離線中' : '線上'}</span>
+          <span className="whitespace-nowrap">
+            {offlinePreview && online && snapshotAt === null ? '離線預覽' : effectiveOffline ? '離線中' : '線上'}
+          </span>
         </button>
       </div>
 
-      {/* 四分類頁籤（含計數） */}
-      <div className="flex flex-none gap-[7px] overflow-x-auto px-4 pb-3 [scrollbar-width:none]">
+      {/* 四分類頁籤（含計數）：等寬四欄，窄螢幕第四類才不會被擠出畫面；<390px 省略圖示 */}
+      <div className="grid flex-none grid-cols-4 gap-[7px] px-4 pb-3">
         {DOC_TABS.map((t) => {
           const on = tab === t.k
           const n = documents.filter((d) => d.category === t.k).length
@@ -392,11 +484,15 @@ export default function DocsTab() {
               key={t.k}
               type="button"
               onClick={() => setTab(t.k)}
-              className={`inline-flex flex-none items-center gap-[7px] rounded-[13px] px-[14px] py-[9px] text-[13.5px] font-bold shadow-1 transition ${
+              aria-pressed={on}
+              className={`inline-flex min-w-0 items-center justify-center gap-[5px] rounded-[13px] px-[6px] py-[9px] text-[13.5px] font-bold shadow-1 transition ${
                 on ? 'bg-primary text-white' : 'bg-surface text-ink-2'
               }`}
             >
-              <Icon name={t.ico} size={16} /> {t.label}
+              <span className="max-[389px]:hidden">
+                <Icon name={t.ico} size={16} />
+              </span>
+              <span className="whitespace-nowrap">{t.label}</span>
               <span
                 className={`num rounded-full px-[6px] py-px text-[11px] ${
                   on ? 'bg-white/25' : 'bg-line'
@@ -409,11 +505,68 @@ export default function DocsTab() {
         })}
       </div>
 
+      {notice && (
+        <div className="flex-none px-4 pb-[10px]">
+          <div className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+            <Icon name="warn" size={14} className="mt-[3px] flex-none" />
+            <span className="flex-1">{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="關閉提示"
+              className="-m-2 flex-none p-2"
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {snapshotFailed && !effectiveOffline && (
+        <div className="flex-none px-4 pb-[10px]">
+          <div className="flex items-center gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+            <Icon name="warn" size={14} className="flex-none" />
+            <span className="flex-1">離線用的文件清單沒有更新成功，斷網時可能看不到最新的檔案。</span>
+            <button
+              type="button"
+              onClick={() => setSnapshotRetry((n) => n + 1)}
+              className="flex-none font-bold underline underline-offset-2"
+            >
+              重試
+            </button>
+          </div>
+        </div>
+      )}
+
       {effectiveOffline && (
         <div className="flex-none px-4 pb-[10px]">
-          <span className="inline-flex items-center gap-[6px] rounded-full bg-warn-soft px-[11px] py-[5px] text-[12.5px] font-bold text-[#b9762a]">
-            <Icon name="cloudoff" size={13} /> 離線模式：僅可開啟已快取文件
-          </span>
+          <div className="rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-bold leading-[1.6] text-warn-ink">
+            <div className="flex items-center gap-[6px]">
+              <Icon name="cloudoff" size={13} />
+              {offlinePreview && online && snapshotAt === null
+                ? '離線預覽：以下是這台裝置沒網路時能開的內容'
+                : '離線唯讀：只能開啟已下載到這台裝置的檔案'}
+            </div>
+            {byTabFiles.length > 0 && (
+              <div className="font-semibold">
+                此分類本機已下載 {cachedInTab}／{byTabFiles.length} 份檔案；旅伴要在自己的手機另外下載
+              </div>
+            )}
+            {snapshotAt && (
+              <div className="flex items-center gap-2 font-semibold">
+                文件清單同步於 {formatSyncTime(snapshotAt)}
+                {online && (
+                  <button
+                    type="button"
+                    onClick={() => setReloadKey((k) => k + 1)}
+                    className="underline underline-offset-2"
+                  >
+                    重新連線
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -436,7 +589,15 @@ export default function DocsTab() {
                 </button>
               )}
             </div>
-            {flights.length === 0 ? (
+            {/* 航班不在離線快照內：預覽時照實呈現「沒網路看不到」，真斷線也不可說成「尚無航班」 */}
+            {(effectiveOffline && (offlinePreview || flights.length === 0)) ? (
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+                離線時無法載入航班資訊。
+                {cachedInTab > 0 ? '下方可查看已下載的機票檔案。' : '這台裝置尚未下載任何機票檔案。'}
+              </p>
+            ) : flightsError ? (
+              <LoadFailed what="航班" onRetry={() => void reloadFlights()} />
+            ) : flights.length === 0 ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 尚無航班。點「新增航班」輸入起訖機場與時間，系統會自動建立機場地點、換算時區與飛行時數。
               </p>
@@ -449,6 +610,7 @@ export default function DocsTab() {
                     ticket={flightTickets.get(f.transport.id) ?? null}
                     tripStart={tripStart}
                     tripEnd={tripEnd}
+                    readOnly={effectiveOffline}
                     onEdit={() => {
                       setEditingFlight(f)
                       setFlightFormOpen(true)
@@ -483,7 +645,14 @@ export default function DocsTab() {
                 </button>
               )}
             </div>
-            {lodgings.length === 0 ? (
+            {(effectiveOffline && (offlinePreview || lodgings.length === 0)) ? (
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+                離線時無法載入住宿資訊。
+                {cachedInTab > 0 ? '下方可查看已下載的訂房單。' : '這台裝置尚未下載任何訂房單。'}
+              </p>
+            ) : lodgingsError ? (
+              <LoadFailed what="住宿" onRetry={() => void reloadLodgings()} />
+            ) : lodgings.length === 0 ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 尚無住宿。點「新增住宿」輸入飯店與入住/退房日期，系統會自動在對應日期的頭尾放入飯店。
               </p>
@@ -496,6 +665,7 @@ export default function DocsTab() {
                     lodging={l}
                     tripStart={tripStart}
                     tripEnd={tripEnd}
+                    readOnly={effectiveOffline}
                     onEdit={() => {
                       setEditingLodging(l)
                       setLodgingFormOpen(true)
@@ -628,8 +798,9 @@ export default function DocsTab() {
         <NoteViewer
           doc={viewerDoc}
           onClose={() => setViewerDoc(null)}
-          onSaved={handleNoteSaved}
-          onDelete={() => handleDelete(viewerDoc)}
+          // 離線時省略編輯/刪除回呼＝純檢視（寫入不會成功）
+          onSaved={effectiveOffline ? undefined : handleNoteSaved}
+          onDelete={effectiveOffline ? undefined : () => handleDelete(viewerDoc)}
         />
       )}
     </div>

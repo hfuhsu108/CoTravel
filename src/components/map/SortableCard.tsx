@@ -10,6 +10,13 @@ export default function SortableCard({ id, children }: { id: string; children: R
       ref={setNodeRef}
       {...attributes}
       {...listeners}
+      // useSortable 讓外殼可聚焦，但沒有鍵盤操作：Enter／空白鍵轉成點卡片本體（開詳情）
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        ;(e.currentTarget.firstElementChild as HTMLElement | null)?.click()
+      }}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,

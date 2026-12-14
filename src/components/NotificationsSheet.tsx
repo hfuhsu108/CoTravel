@@ -54,7 +54,7 @@ export default function NotificationsSheet({
         {loading ? (
           <div className="py-8 text-center text-[14px] text-ink-3">載入中…</div>
         ) : error ? (
-          <div className="py-8 text-center text-[13px] text-danger">{error}</div>
+          <div className="py-8 text-center text-[13px] text-danger-ink">{error}</div>
         ) : entries.length === 0 ? (
           <div className="py-8 text-center text-[14px] text-ink-3">還沒有任何改動</div>
         ) : (

@@ -1,8 +1,9 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
+import DayTabs from './DayTabs'
 import type { AreaCandidate, Day, Item, Transport, TripWithMembers } from '../../lib/types'
 import { computeDaySchedule } from '../../lib/schedule'
 import { tzForCoords } from '../../lib/time'
-import { formatDayLabel, formatRange } from '../../lib/date'
+import { formatRange } from '../../lib/date'
 import Icon from '../Icon'
 import PlaceCard from './cards/PlaceCard'
 import AreaCard from './cards/AreaCard'
@@ -14,15 +15,13 @@ interface OfflineItineraryProps {
   items: Item[]
   candidates: AreaCandidate[]
   transports: Transport[]
+  // 選取日由 MapTab 持有，線上/離線共用同一份，切換連線狀態不重選
+  currentDayId: string | null
+  onSelectDay: (dayId: string) => void
 }
 
 // 唯讀，互動回呼全給 no-op（離線不寫資料、不開即時地圖/路線）
 const noop = () => {}
-
-function todayStr(): string {
-  const n = new Date()
-  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
-}
 
 // 離線唯讀行程（階段 7）：MapTab 偵測無網路時改顯此元件。
 // 只呈現「行程文字＋交通」——地圖、搜尋、即時路線仍需網路（使用者已接受取捨）。
@@ -33,11 +32,9 @@ export default function OfflineItinerary({
   items,
   candidates,
   transports,
+  currentDayId,
+  onSelectDay,
 }: OfflineItineraryProps) {
-  const [currentDayId, setCurrentDayId] = useState<string | null>(
-    () => days.find((d) => d.date === todayStr())?.id ?? days[0]?.id ?? null,
-  )
-
   const candidatesByItem = useMemo(() => {
     const m = new Map<string, AreaCandidate[]>()
     for (const c of candidates) {
@@ -88,7 +85,7 @@ export default function OfflineItinerary({
         </div>
         <span
           className="ml-2 inline-flex flex-none items-center gap-[6px] rounded-[13px] border px-3 py-2 text-[12.5px] font-bold"
-          style={{ color: '#b9762a', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }}
+          style={{ color: 'var(--warn-ink)', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }}
         >
           <Icon name="cloudoff" size={16} /> 離線中
         </span>
@@ -96,24 +93,13 @@ export default function OfflineItinerary({
 
       {hasCache && (
         <>
-          <div className="flex flex-none gap-[7px] overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
-            {days.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setCurrentDayId(d.id)}
-                className={`flex flex-none flex-col items-center rounded-[13px] px-[13px] py-[7px] text-[13px] font-bold leading-[1.25] shadow-1 transition-all ${
-                  d.id === currentDayId ? 'bg-primary text-white' : 'bg-white text-ink-2'
-                }`}
-              >
-                <span className="num">Day {d.day_index}</span>
-                <span className="num text-[10.5px] font-semibold opacity-85">{formatDayLabel(d.date)}</span>
-              </button>
-            ))}
+          {/* 與線上共用同一個日期列（自動捲到選取日、回今天） */}
+          <div className="flex-none px-4 pb-2">
+            <DayTabs days={days} currentDayId={currentDayId} dragging={false} onSelect={onSelectDay} />
           </div>
 
           <div className="flex-none px-4 pb-[10px]">
-            <span className="inline-flex items-center gap-[6px] rounded-full bg-warn-soft px-[11px] py-[5px] text-[12.5px] font-bold text-[#b9762a]">
+            <span className="inline-flex items-center gap-[6px] rounded-full bg-warn-soft px-[11px] py-[5px] text-[12.5px] font-bold text-warn-ink">
               <Icon name="cloudoff" size={13} /> 離線模式：以下為已快取行程（唯讀），地圖需網路
             </span>
           </div>

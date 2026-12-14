@@ -8,7 +8,9 @@ export default {
     extend: {
       colors: {
         primary: {
-          DEFAULT: 'var(--primary)',
+          // class 用的實心主色比 --primary 深一階：白字對比 4.95:1（原 4.01）。
+          // 頭像、地圖 pin 等直接用 var(--primary) 的地方不受影響。
+          DEFAULT: 'var(--primary-solid)',
           deep: 'var(--primary-deep)',
           soft: 'var(--primary-soft)',
           softer: 'var(--primary-softer)',
@@ -40,8 +42,12 @@ export default {
         warn: {
           DEFAULT: 'var(--warn)',
           soft: 'var(--warn-soft)',
+          ink: 'var(--warn-ink)',
         },
-        danger: 'var(--danger)',
+        danger: {
+          DEFAULT: 'var(--danger)',
+          ink: 'var(--danger-ink)',
+        },
         map: {
           bg: 'var(--map-bg)',
           water: 'var(--map-water)',
@@ -85,12 +91,18 @@ export default {
           from: { opacity: '0', transform: 'translateY(-18px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        // 詳情全頁浮層由右滑入（DetailSheet / BookmarkDetailSheet / TransitDetail 已引用，先前漏定義）
+        slideleft: {
+          from: { transform: 'translateX(100%)' },
+          to: { transform: 'translateX(0)' },
+        },
       },
       animation: {
         fadeup: 'fadeup 0.35s ease both',
         slideup: 'slideup 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) forwards',
         fade: 'fade 0.2s ease forwards',
         dropin: 'dropin 0.35s cubic-bezier(0.2, 0.9, 0.2, 1)',
+        slideleft: 'slideleft 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both',
       },
     },
   },

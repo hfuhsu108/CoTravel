@@ -114,7 +114,7 @@ export default function PushGuideSheet({ reason, env, onClose }: PushGuideSheetP
         </ol>
 
         {guide.note && (
-          <p className="mt-4 flex items-start gap-[6px] rounded-lg bg-warn-soft/50 px-3 py-[10px] text-[12.5px] leading-[1.55] text-[#b9762a]">
+          <p className="mt-4 flex items-start gap-[6px] rounded-lg bg-warn-soft/50 px-3 py-[10px] text-[12.5px] leading-[1.55] text-warn-ink">
             <Icon name="info" size={14} className="mt-[1px] flex-none" />
             {guide.note}
           </p>

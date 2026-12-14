@@ -26,6 +26,7 @@ import { cardBackground } from '../../lib/cardColors'
 import { useDebouncedSave } from '../../lib/useDebouncedSave'
 import Icon, { type IconName } from '../Icon'
 import ColorPicker from './ColorPicker'
+import { useUnsavedGuard } from '../../lib/unsavedGuard'
 
 // 插入/合併後要把游標送到哪一列的哪個位置
 interface FocusReq {
@@ -82,16 +83,41 @@ export default function ChecklistDetail({
   // ---- 標題：打字即存 ----
   const [titleDraft, setTitleDraft] = useState(list.title)
   const titleFocused = useRef(false)
+  // 存檔失敗的標題：資料層退回舊值（列表不可顯示假成功），輸入框保留新字讓使用者重試
+  const [titleUnsaved, setTitleUnsaved] = useState<string | null>(null)
   useEffect(() => {
-    if (!titleFocused.current) setTitleDraft(list.title)
-  }, [list.title])
-  const titleSave = useDebouncedSave<string>((v) => {
+    if (!titleFocused.current && titleUnsaved === null) setTitleDraft(list.title)
+  }, [list.title, titleUnsaved])
+  function saveTitle(v: string) {
     const next = v.trim()
-    if (next === list.title) return
+    const prevTitle = list.title
+    if (next === prevTitle) {
+      setTitleUnsaved(null)
+      return
+    }
     onListPatched({ title: next })
     onEdited()
-    void renameChecklist(list.id, next).catch((e) => setError(errMessage(e)))
-  })
+    renameChecklist(list.id, next)
+      .then(() => setTitleUnsaved(null))
+      .catch((e) => {
+        onListPatched({ title: prevTitle })
+        setTitleUnsaved(next)
+        setError(errMessage(e))
+      })
+  }
+  const titleSave = useDebouncedSave<string>(saveTitle)
+
+  // 存檔失敗的列：id → 使用者打的字。Row 優先顯示它，不讓 refetch 把字蓋回舊值。
+  const [unsaved, setUnsaved] = useState<Record<string, string>>({})
+  const unsavedCount = Object.keys(unsaved).length + (titleUnsaved !== null ? 1 : 0)
+  // 返回鍵自己會問；切分頁、瀏覽器返回、推播跳轉、套用更新交給全域攔截
+  useUnsavedGuard(unsavedCount > 0)
+
+  function handleBack() {
+    if (unsavedCount > 0 && !window.confirm(`有 ${unsavedCount} 處尚未儲存，離開後這些文字會遺失。確定離開？`))
+      return
+    onBack()
+  }
 
   // ---- 項目操作 ----
   async function handleToggle(item: ChecklistItem) {
@@ -108,13 +134,25 @@ export default function ChecklistDetail({
   }
 
   async function handleSaveText(item: ChecklistItem, text: string) {
-    if (text === item.text) return
+    const clearUnsaved = () =>
+      setUnsaved((u) => {
+        if (!(item.id in u)) return u
+        const rest = { ...u }
+        delete rest[item.id]
+        return rest
+      })
+    if (text === item.text) {
+      clearUnsaved()
+      return
+    }
     onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text } : p)))
     onEdited()
     try {
       await updateChecklistItem(item.id, { text })
+      clearUnsaved()
     } catch (e) {
       onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: item.text } : p)))
+      setUnsaved((u) => ({ ...u, [item.id]: text }))
       setError(errMessage(e))
     }
   }
@@ -305,6 +343,7 @@ export default function ChecklistDetail({
   }
 
   const rowProps = {
+    unsaved,
     focusReq,
     onFocusHandled: clearFocusReq,
     onToggle: handleToggle,
@@ -322,7 +361,7 @@ export default function ChecklistDetail({
       <div className="flex flex-none items-center gap-2 px-3 pb-1 pt-3">
         <button
           type="button"
-          onClick={onBack}
+          onClick={handleBack}
           aria-label="返回清單列表"
           className="flex h-9 w-9 flex-none items-center justify-center rounded-[12px] text-ink-2 active:bg-[rgba(35,29,51,0.06)]"
         >
@@ -337,7 +376,7 @@ export default function ChecklistDetail({
       </div>
 
       {error && (
-        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger">{error}</div>
+        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger-ink">{error}</div>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -357,6 +396,9 @@ export default function ChecklistDetail({
           }}
           className="mb-[10px] w-full bg-transparent py-1 text-[23px] font-extrabold leading-[1.3] outline-none placeholder:text-ink-4"
         />
+        {titleUnsaved !== null && (
+          <UnsavedNote onRetry={() => saveTitle(titleUnsaved)} />
+        )}
 
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
@@ -515,7 +557,7 @@ function MenuRow({
       onClick={onClick}
       className={`flex w-full items-center gap-[10px] px-[14px] py-[12px] text-left text-[14px] font-bold active:bg-surface-2 ${
         last ? '' : 'border-b border-line'
-      } ${danger ? 'text-danger' : 'text-ink-2'}`}
+      } ${danger ? 'text-danger-ink' : 'text-ink-2'}`}
     >
       <Icon name={icon} size={16} /> {label}
     </button>
@@ -524,6 +566,7 @@ function MenuRow({
 
 interface RowProps {
   item: ChecklistItem
+  unsaved: Record<string, string>
   focusReq: FocusReq | null
   onFocusHandled: () => void
   onToggle: (item: ChecklistItem) => void
@@ -572,6 +615,7 @@ function SortableRow(props: RowProps) {
 // 讓平時的版面只剩「勾選框 + 文字」。
 function Row({
   item,
+  unsaved,
   focusReq,
   onFocusHandled,
   onToggle,
@@ -595,9 +639,11 @@ function Row({
 
   // 共編關鍵：對方的改動會讓整包 items 被 refetch 換掉，但**正在編輯的這一列不能被蓋**，
   // 否則打到一半的字會被拉回舊值。其餘列照常即時更新。
+  // 存檔失敗的字同理：失焦後也不能被舊值蓋掉，直到重試成功
+  const unsavedText = unsaved[item.id] as string | undefined
   useEffect(() => {
-    if (!focused) setDraft(item.text)
-  }, [item.text, focused])
+    if (!focused) setDraft(unsavedText ?? item.text)
+  }, [item.text, focused, unsavedText])
 
   const { schedule, flush, cancel } = useDebouncedSave<string>((v) => onSaveText(item, v))
 
@@ -638,7 +684,8 @@ function Row({
             type="button"
             onClick={() => onToggle(item)}
             aria-label={item.is_checked ? '取消勾選' : '標記完成'}
-            className={`flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition ${
+            // after 偽元素把觸控區撐到約 30×44，外觀維持 22px 方框
+            className={`relative flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[11px] after:content-[''] ${
               item.is_checked
                 ? 'border-primary bg-primary text-white'
                 : 'border-line-strong bg-[rgba(255,255,255,0.55)]'
@@ -664,6 +711,8 @@ function Row({
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
+              // 注音選字的 Enter 不能當成換列；Safari 不支援 isComposing，要靠 keyCode 229 補
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               e.preventDefault()
               const caret = e.currentTarget.selectionStart ?? draft.length
               // 本列的新內容改由 onEnter 寫，排程中的舊值留著會把它蓋回去
@@ -690,7 +739,8 @@ function Row({
           className={`min-w-0 flex-1 bg-transparent py-[6px] outline-none ${
             heading
               ? 'text-[17px] font-extrabold text-ink placeholder:text-ink-4'
-              : `text-[15px] ${item.is_checked ? 'text-ink-3' : 'text-ink'}`
+              : // 彩色卡底上 ink-3 對比不足 4.5，已完成改用 ink-2（勾選框已標示完成）
+                `text-[15px] ${item.is_checked ? 'text-ink-2' : 'text-ink'}`
           }`}
         />
 
@@ -698,11 +748,18 @@ function Row({
           type="button"
           onClick={() => onRemove(item)}
           aria-label={`刪除 ${item.text || '這一列'}`}
-          className="flex-none p-1 text-ink-4 active:text-danger"
+          // 負 margin 撐大觸控區（約 38×38）而不推動版面
+          className="-my-[8px] -mr-[8px] ml-[-4px] flex-none p-[12px] text-ink-4 active:text-danger"
         >
           <Icon name="x" size={14} />
         </button>
       </div>
+
+      {unsavedText !== undefined && (
+        <div className="pl-[30px]">
+          <UnsavedNote onRetry={() => onSaveText(item, draft)} />
+        </div>
+      )}
 
       {/* 次要操作只在該列有焦點時出現。onMouseDown 擋掉預設行為，
           否則按下去會先讓輸入框失焦、這排按鈕當場消失就點不到了。 */}
@@ -735,6 +792,21 @@ function Row({
           />
         </div>
       )}
+    </div>
+  )
+}
+
+function UnsavedNote({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="mb-1 flex items-center gap-2 text-[12.5px] font-bold text-danger-ink" role="alert">
+      <Icon name="warn" size={12} className="text-danger-ink" /> 未儲存
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-[8px] px-2 py-[2px] text-primary-deep underline underline-offset-2"
+      >
+        重試
+      </button>
     </div>
   )
 }

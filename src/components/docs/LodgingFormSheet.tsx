@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
 import { createLodging, updateLodging } from '../../lib/lodgings'
 import { uploadDocument, linkDocumentToLodging } from '../../lib/documents'
+import { tryCacheDocument } from '../../lib/documentView'
 import { logActivity } from '../../lib/activity'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
 import type { Lodging } from '../../lib/types'
-import Sheet from '../ui/Sheet'
+import Sheet, { confirmDiscard } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
 import Icon from '../Icon'
@@ -17,7 +18,7 @@ interface LodgingFormSheetProps {
   meId: string
   lodging?: Lodging | null // 提供＝編輯
   onClose: () => void
-  onSaved: () => void
+  onSaved: (cacheFailed?: boolean) => void // 附檔離線下載失敗時帶 true
 }
 
 // 退房日 - 入住日 的天數（晚數）；無效回 0
@@ -57,6 +58,11 @@ export default function LodgingFormSheet({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // 與開啟時的內容比對：有改過才算未存（點遮罩/Esc/X/切分頁先確認）
+  const formSnapshot = JSON.stringify([place?.name ?? '', checkIn, checkOut, notes])
+  const [initialSnapshot] = useState(formSnapshot)
+  const dirty = !busy && (formSnapshot !== initialSnapshot || bookingFile !== null)
+
   const nights = nightsBetween(checkIn, checkOut)
   const canSubmit = !busy && !!place && !!checkIn && !!checkOut && nights >= 1
 
@@ -75,10 +81,12 @@ export default function LodgingFormSheet({
       // 有附訂房單 → 先上傳，拿到 doc_id（doc_id 仍存為「主訂房單」）
       let doc_id: string | null = lodging?.doc_id ?? null
       let uploadedDocId: string | null = null
+      let uploadedPath: string | null = null
       if (bookingFile) {
         const doc = await uploadDocument({ trip_id: tripId, category: 'lodging', file: bookingFile })
         doc_id = doc.id
         uploadedDocId = doc.id
+        uploadedPath = doc.storage_path
       }
       const saved =
         isEdit && lodging
@@ -106,8 +114,11 @@ export default function LodgingFormSheet({
               doc_id,
             })
       // 新上傳的訂房單一併連到此住宿（多對多），行程的住宿項目即可動態看到
+      let cacheFailed = false
       if (uploadedDocId) {
         await linkDocumentToLodging(uploadedDocId, saved.id)
+        // 訂房單要能離線出示：與一般上傳一樣下載到這台裝置
+        cacheFailed = !(await tryCacheDocument(uploadedPath))
       }
       logActivity(
         tripId,
@@ -115,7 +126,7 @@ export default function LodgingFormSheet({
         'item_add',
         isEdit ? `更新了住宿「${place.name}」` : `新增住宿「${place.name}」`,
       )
-      onSaved()
+      onSaved(cacheFailed)
       onClose()
     } catch (e) {
       setError(errMessage(e))
@@ -125,14 +136,14 @@ export default function LodgingFormSheet({
 
   return (
     <>
-      <Sheet onClose={onClose}>
+      <Sheet onClose={onClose} dirty={dirty}>
         {/* min-h-0：包裝層也要能收縮，否則長內容把釘底按鈕擠出畫面（見 gotcha-sheet-flex-scroll） */}
         <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-xl font-bold">{isEdit ? '編輯住宿' : '新增住宿'}</h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => confirmDiscard(dirty) && onClose()}
               aria-label="關閉"
               className="flex h-8 w-8 items-center justify-center text-ink-3"
             >
@@ -157,8 +168,9 @@ export default function LodgingFormSheet({
               </button>
             </Field>
 
-            <div className="flex gap-3">
-              <div className="flex-1">
+            {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
+            <div className="flex flex-col gap-3 min-[390px]:flex-row">
+              <div className="min-w-0 flex-1">
                 <Field label="入住日">
                   <input
                     type="date"
@@ -213,7 +225,7 @@ export default function LodgingFormSheet({
           </div>
 
           {error && (
-            <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+            <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
               {error}
             </div>
           )}

@@ -9,6 +9,7 @@ import Avatar from '../../Avatar'
 import DocLinkSheet from '../../docs/DocLinkSheet'
 import PlaceDetail from './PlaceDetail'
 import AreaDetail from './AreaDetail'
+import PlacePhoto from '../PlacePhoto'
 
 interface DetailSheetProps {
   item: Item
@@ -94,18 +95,23 @@ export default function DetailSheet({
   return (
     <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
       <div className="relative flex-none">
-        {item.photo_url && !isArea ? (
-          <img src={item.photo_url} alt={displayName(item)} className="h-[210px] w-full object-cover" />
+        {!isArea ? (
+          <PlacePhoto
+            item={item}
+            alt={displayName(item)}
+            className="h-[210px] w-full object-cover"
+            fallback={
+              <div className="ph flex h-[210px] items-center justify-center">
+                <span className="ph-label">{displayName(item)}</span>
+              </div>
+            }
+          />
         ) : (
-          <div className={`ph flex h-[210px] items-center justify-center ${isArea ? 'ph-warm' : ''}`}>
-            {isArea ? (
-              <div
-                className="h-[110px] w-[110px] rounded-full"
-                style={{ border: '2.5px dashed var(--primary)', background: 'rgba(122,108,240,.12)' }}
-              />
-            ) : (
-              <span className="ph-label">{displayName(item)}</span>
-            )}
+          <div className="ph ph-warm flex h-[210px] items-center justify-center">
+            <div
+              className="h-[110px] w-[110px] rounded-full"
+              style={{ border: '2.5px dashed var(--primary)', background: 'rgba(122,108,240,.12)' }}
+            />
           </div>
         )}
 

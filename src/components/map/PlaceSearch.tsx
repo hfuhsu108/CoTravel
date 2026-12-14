@@ -35,12 +35,33 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
   // session token 跨整段搜尋共用，選定後失效；用 ref 保存當前 token
   const tokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null)
 
+  // 自己處理 Esc、只關自己：疊在航班/住宿表單上時，Esc 不可連帶關掉底下的表單。
+  // 根節點標 data-sheet-dialog，Sheet 判斷「最上層」時就會讓給這一層。
+  const rootRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      const dialogs = document.querySelectorAll('[data-sheet-dialog]')
+      if (dialogs[dialogs.length - 1] !== rootRef.current) return
+      // Sheet 掛在 window；在 document 就攔下，避免底下表單也收到這次 Esc
+      e.stopPropagation()
+      closeRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
   // debounce 查詢
   useEffect(() => {
     if (!places) return
     const q = query.trim()
+    // 關鍵字一改就清掉舊結果，避免還能把上一個城市的地點加進行程
+    setSuggestions([])
     if (q.length < 2) {
-      setSuggestions([])
+      setSearching(false)
+      setError(null)
       return
     }
     let active = true
@@ -101,7 +122,13 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
   }
 
   return (
-    <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideup">
+    <div
+      ref={rootRef}
+      data-sheet-dialog
+      role="dialog"
+      aria-label={title}
+      className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideup"
+    >
       <div
         className="flex items-center gap-2 px-4 pb-2"
         style={{ paddingTop: 'calc(env(safe-area-inset-top) + 14px)' }}
@@ -137,14 +164,17 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
 
       <div className="flex-1 overflow-y-auto px-4 pb-8">
         {error && (
-          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {error}
           </div>
         )}
         {searching && suggestions.length === 0 && (
           <div className="py-6 text-center text-[13px] text-ink-3">搜尋中…</div>
         )}
-        {!searching && query.trim().length >= 2 && suggestions.length === 0 && !error && (
+        {!places && query.trim().length >= 2 && (
+          <div className="py-6 text-center text-[13px] text-ink-3">搜尋服務尚未就緒，請稍候或檢查網路</div>
+        )}
+        {places && !searching && query.trim().length >= 2 && suggestions.length === 0 && !error && (
           <div className="py-6 text-center text-[13px] text-ink-3">找不到符合的地點</div>
         )}
 

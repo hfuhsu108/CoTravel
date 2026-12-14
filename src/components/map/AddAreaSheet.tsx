@@ -92,7 +92,7 @@ export default function AddAreaSheet({ onClose, onConfirm }: AddAreaSheetProps) 
           />
         </Field>
 
-        {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+        {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
 
         <Button variant="primary" block disabled={busy} onClick={handleConfirm}>
           <Icon name="layers" size={18} /> {busy ? '建立中…' : '建立區域'}

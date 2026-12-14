@@ -15,6 +15,7 @@ interface LodgingCardProps {
   onEdit: () => void
   onDelete: () => Promise<void>
   onLinksChanged?: () => void // 連結變動後通知父層刷新文件連結數
+  readOnly?: boolean // 離線：寫入不會成功，不顯示編輯/刪除
 }
 
 // 'YYYY-MM-DD' → 'M/D'
@@ -39,6 +40,7 @@ export default function LodgingCard({
   onEdit,
   onDelete,
   onLinksChanged,
+  readOnly = false,
 }: LodgingCardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -106,26 +108,28 @@ export default function LodgingCard({
             </div>
           </div>
         </div>
-        <div className="flex flex-none items-center gap-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onEdit}
-            aria-label="編輯住宿"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
-          >
-            <Icon name="edit" size={16} />
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDelete}
-            aria-label="刪除住宿"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
-          >
-            <Icon name="trash" size={16} />
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="flex flex-none items-center gap-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onEdit}
+              aria-label="編輯住宿"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
+            >
+              <Icon name="edit" size={16} />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDelete}
+              aria-label="刪除住宿"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
+            >
+              <Icon name="trash" size={16} />
+            </button>
+          </div>
+        )}
       </div>
 
       {lodging.notes && (
@@ -135,7 +139,7 @@ export default function LodgingCard({
       )}
 
       {dateOutside && (
-        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-[#b9762a]">
+        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-warn-ink">
           住宿日期不在旅程日期範圍內
         </div>
       )}
@@ -144,7 +148,7 @@ export default function LodgingCard({
       <LinkedDocs docs={linkedDocs} onManage={() => setManageOpen(true)} />
 
       {error && (
-        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] text-[#b9762a]">{error}</div>
+        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] text-warn-ink">{error}</div>
       )}
 
       {manageOpen && (

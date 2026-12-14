@@ -3,6 +3,7 @@ import { displayName } from '../../../lib/itinerary'
 import { formatMin, type EffTime } from '../../../lib/schedule'
 import { formatDurationZh } from '../../../lib/time'
 import Icon from '../../Icon'
+import PlacePhoto from '../PlacePhoto'
 
 interface PlaceCardProps {
   item: Item
@@ -45,15 +46,12 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
       style={{ boxShadow: selected ? '0 0 0 2px var(--primary), var(--sh-2)' : 'var(--sh-1)' }}
     >
       <div className="relative flex-none">
-        {item.photo_url ? (
-          <img
-            src={item.photo_url}
-            alt={displayName(item)}
-            className="h-[58px] w-[58px] rounded-[14px] object-cover"
-          />
-        ) : (
-          <div className="ph h-[58px] w-[58px] rounded-[14px]" />
-        )}
+        <PlacePhoto
+          item={item}
+          alt={displayName(item)}
+          className="h-[58px] w-[58px] rounded-[14px] object-cover"
+          fallback={<div className="ph h-[58px] w-[58px] rounded-[14px]" />}
+        />
         <span
           className="num absolute -left-[7px] -top-[7px] flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-primary text-[13px] font-extrabold text-white"
         >
@@ -93,7 +91,7 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
           {/* 提醒直接顯示內容（不只一顆 chip），多則加「+N」；完整清單在詳情頁 */}
           {warnings && warnings.length > 0 && (
             <span
-              className="flex items-center gap-1 rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-[#b9762a]"
+              className="flex items-center gap-1 rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-warn-ink"
               title={warnings.join('\n')}
             >
               <Icon name="warn" size={11} />

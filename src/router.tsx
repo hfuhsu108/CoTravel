@@ -1,4 +1,14 @@
-import { createHashRouter, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import {
+  createHashRouter,
+  Navigate,
+  Outlet,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
+import { hasUnsaved } from './lib/unsavedGuard'
 import { AuthProvider, RequireAuth } from './lib/auth'
 import { PwaProvider } from './lib/pwa/PwaProvider'
 import PwaUpdateBanner from './components/PwaUpdateBanner'
@@ -16,20 +26,74 @@ import SettingsTab from './routes/tabs/SettingsTab'
 function AppRoot() {
   const { pathname } = useLocation()
   const wideRoute = /^\/trips\/[^/]+/.test(pathname)
+
+  const navigate = useNavigate()
+
+  // 推播點擊時若 App 已開著，SW 會送 open-hash 過來（見 public/push-handler.js）。
+  // 走 router.navigate 而非直接改 hash，才會經過下方的未存內容攔截。
+  useEffect(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    function onMessage(e: MessageEvent) {
+      const data = e.data as { type?: string; hash?: string } | null
+      if (data?.type === 'open-hash' && typeof data.hash === 'string' && data.hash.startsWith('#/')) {
+        navigate(data.hash.slice(1))
+      }
+    }
+    sw.addEventListener('message', onMessage)
+    return () => sw.removeEventListener('message', onMessage)
+  }, [navigate])
+
+  // 切分頁、瀏覽器返回、推播跳轉：有未存內容先問（登記見 lib/unsavedGuard）
+  // 不攔兩種：REPLACE＝<Navigate replace> 等自動導向（使用者剛同意離開，不可再問一次）；
+  // 非 router 建立的歷史紀錄（history.state 無 idx，如手改網址）——router 退不回去，
+  // 攔了會反覆進入 blocked 狀態連續跳確認框
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    if (!hasUnsaved() || currentLocation.pathname === nextLocation.pathname) return false
+    if (historyAction === 'REPLACE') return false
+    const idx = (window.history.state as { idx?: number } | null)?.idx
+    if (historyAction === 'POP' && typeof idx !== 'number') return false
+    return true
+  })
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    if (window.confirm('有尚未儲存的內容，離開後會遺失。確定離開？')) blocker.proceed()
+    else blocker.reset()
+  }, [blocker])
+
+  // 關分頁、重新整理：瀏覽器只允許顯示它自己的通用提示
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!hasUnsaved()) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
+
   return (
     <PwaProvider>
       <AuthProvider>
-        <PwaUpdateBanner />
-        <div
-          className={`relative h-[100dvh] w-full overflow-hidden bg-bg ${
-            wideRoute ? '' : 'mx-auto max-w-[480px]'
-          }`}
-        >
-          <Outlet />
+        <div className="flex h-[100dvh] flex-col">
+          <PwaUpdateBanner />
+          <div
+            className={`relative min-h-0 w-full flex-1 overflow-hidden bg-bg ${
+              wideRoute ? '' : 'mx-auto max-w-[480px]'
+            }`}
+          >
+            <Outlet />
+          </div>
         </div>
       </AuthProvider>
     </PwaProvider>
   )
+}
+
+// 舊版提醒推播的網址是 #/trip/:id（少了 s），已送出的通知仍會帶這個路徑
+function LegacyTripRedirect() {
+  const { tripId } = useParams()
+  return <Navigate to={`/trips/${tripId}/map`} replace />
 }
 
 // HashRouter：GitHub Pages 子路徑下重新整理不會 404（見 docs/02 決策 5）。
@@ -44,6 +108,7 @@ export const router = createHashRouter([
         element: <RequireAuth />,
         children: [
           { path: 'trips', element: <TripList /> },
+          { path: 'trip/:tripId', element: <LegacyTripRedirect /> },
           {
             path: 'trips/:tripId',
             element: <TripMain />,

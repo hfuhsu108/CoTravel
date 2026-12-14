@@ -4,6 +4,7 @@ import { displayName } from '../../lib/itinerary'
 import { googleMapsPlaceUrl, openExternal } from '../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
 import Icon from '../Icon'
+import PlacePhoto from './PlacePhoto'
 
 interface MarkerPopupProps {
   item: Item
@@ -26,7 +27,10 @@ export default function MarkerPopup({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   // 即時抓評分／今日營業（無 google_place_id 的區域回 null，不顯示這兩列）
-  const live = useLivePlaceDetails(item.google_place_id)
+  const live = useLivePlaceDetails(
+    item.google_place_id,
+    days.find((d) => d.id === item.day_id)?.date,
+  )
   const hasCoord = item.lat != null && item.lng != null
 
   return (
@@ -36,16 +40,18 @@ export default function MarkerPopup({
     >
       <div className="overflow-hidden rounded-lg bg-surface shadow-3">
         <div className="flex">
-          {item.photo_url ? (
-            <img
-              src={item.photo_url}
-              alt={displayName(item)}
-              className="w-24 flex-none self-stretch object-cover"
-              style={{ minHeight: 88 }}
-            />
-          ) : (
-            <div className={`ph w-24 flex-none self-stretch ${isBookmark ? 'ph-warm' : 'ph-cool'}`} style={{ minHeight: 88 }} />
-          )}
+          <PlacePhoto
+            item={item}
+            alt={displayName(item)}
+            className="w-24 flex-none self-stretch object-cover"
+            style={{ minHeight: 88 }}
+            fallback={
+              <div
+                className={`ph w-24 flex-none self-stretch ${isBookmark ? 'ph-warm' : 'ph-cool'}`}
+                style={{ minHeight: 88 }}
+              />
+            }
+          />
           <div className="min-w-0 flex-1 p-[11px]">
             <div className="flex items-start justify-between gap-2">
               <div className="truncate text-[15px] font-extrabold">{displayName(item)}</div>

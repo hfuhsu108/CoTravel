@@ -175,7 +175,7 @@ export default function Login() {
               />
             </Field>
             {info && <p className="mb-2 text-[13px] text-ok">{info}</p>}
-            {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             <Button type="submit" variant="primary" block disabled={busy}>
               {authMode === 'signin' ? '登入' : '註冊並登入'}
             </Button>
@@ -202,7 +202,7 @@ export default function Login() {
             <p className="mb-4 text-sm leading-[1.5] text-ink-2">
               登入後建立你們的第一趟旅程，系統會給你一組邀請碼；把它分享給另一半，對方輸入就能一起編行程。
             </p>
-            {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             <Button variant="primary" block disabled={busy} onClick={handleGoogle}>
               <span className="flex" style={{ color: '#fff' }}>
                 <Icon name="google" size={18} fill />
@@ -238,7 +238,7 @@ export default function Login() {
                 className={`${inputClassName} text-center font-round font-bold uppercase tracking-[0.3em]`}
               />
             </Field>
-            {err && <p className="mb-2 text-[13px] text-danger">{err}</p>}
+            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             <Button variant="primary" block disabled={busy} onClick={handleJoinWithGoogle}>
               <span className="flex" style={{ color: '#fff' }}>
                 <Icon name="google" size={18} fill />
@@ -254,7 +254,7 @@ export default function Login() {
           </div>
         )}
 
-        {mode === null && err && <p className="mt-3 text-center text-[13px] text-danger">{err}</p>}
+        {mode === null && err && <p className="mt-3 text-center text-[13px] text-danger-ink">{err}</p>}
 
         <div className="min-h-[30px] flex-1" />
         <p className="my-4 mb-[30px] text-center text-xs text-ink-4">登入即表示同意服務條款與隱私權政策</p>

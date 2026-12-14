@@ -50,7 +50,7 @@ export default function MoveRemoveActions({
           onClick={() => {
             if (window.confirm(`確定要移除「${itemName}」嗎？`)) void run(onRemove)
           }}
-          className="flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger active:scale-[0.98] disabled:opacity-50"
+          className="flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
           style={{ background: 'var(--pink-soft)' }}
         >
           <Icon name="trash" size={16} /> 移除

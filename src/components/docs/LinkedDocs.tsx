@@ -104,7 +104,7 @@ export default function LinkedDocs({ docs, onManage, disabledReason }: LinkedDoc
       )}
 
       {error && (
-        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
           {error}
         </div>
       )}

@@ -17,7 +17,7 @@ import { useTripRealtime } from '../lib/tripRealtime'
 import { DateTime } from 'luxon'
 import Icon from './Icon'
 import Sheet from './ui/Sheet'
-import Time24Field from './ui/Time24Field'
+import Time24Field, { isTime24 } from './ui/Time24Field'
 import { Eyebrow } from './map/detail/parts'
 
 interface ReminderSectionProps {
@@ -120,7 +120,7 @@ export default function ReminderSection({
                 key={r.id}
                 className="flex items-center gap-3 rounded-lg bg-warn-soft/50 px-3 py-[10px]"
               >
-                <Icon name={info.icon} size={16} className="flex-none text-[#b9762a]" />
+                <Icon name={info.icon} size={16} className="flex-none text-warn-ink" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13.5px] font-semibold text-ink">
                     {info.label}
@@ -278,7 +278,7 @@ function AddReminderSheet({
   // 依模式算出最終觸發 UTC：提前→事件時間減偏移；絕對→直接把選的本地時刻轉 UTC
   const fireAtAdjusted =
     mode === 'absolute'
-      ? absDate && absTime
+      ? absDate && isTime24(absTime)
         ? toInstantUTC(`${absDate}T${absTime}`, baseTz)
         : null
       : fireAtUTC
@@ -448,12 +448,12 @@ function AddReminderSheet({
         {/* 觸發時間預覽 */}
         {fireDisplay && !offsetInvalid && (
           <div className="mt-3 rounded-lg bg-warn-soft/50 px-3 py-[10px]">
-            <p className="flex items-center gap-2 text-[13px] font-semibold text-[#b9762a]">
+            <p className="flex items-center gap-2 text-[13px] font-semibold text-warn-ink">
               <Icon name="bell" size={14} />
               將在 {fireDisplay} 提醒
             </p>
             {firePast && (
-              <p className="mt-1 text-[12.5px] font-semibold text-danger">
+              <p className="mt-1 text-[12.5px] font-semibold text-danger-ink">
                 這個時間已經過去，請往後調整才能儲存
               </p>
             )}
@@ -474,7 +474,7 @@ function AddReminderSheet({
         </div>
 
         {saveError && (
-          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {saveError}
           </div>
         )}

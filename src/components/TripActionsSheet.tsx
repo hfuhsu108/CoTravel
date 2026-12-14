@@ -111,12 +111,12 @@ export default function TripActionsSheet({
               >
                 <Icon name="back" size={20} />
               </button>
-              <h2 className="text-xl font-bold text-danger">刪除「{trip.name}」？</h2>
+              <h2 className="text-xl font-bold text-danger-ink">刪除「{trip.name}」？</h2>
             </div>
             <p className="mb-5 text-sm leading-[1.6] text-ink-2">
               這會永久刪除整趟行程、地圖項目、交通、文件與清單，且無法復原。夥伴也將失去存取。
             </p>
-            {err && <p className="mb-3 text-[13px] text-danger">{err}</p>}
+            {err && <p className="mb-3 text-[13px] text-danger-ink">{err}</p>}
             <div className="flex flex-col gap-2">
               <Button variant="dark" block disabled={busy} onClick={handleDelete} className="!bg-danger">
                 <Icon name="trash" size={18} /> {busy ? '刪除中…' : '確定刪除'}
@@ -162,7 +162,7 @@ function MenuRow({
         <Icon name={icon} size={22} />
       </span>
       <div>
-        <div className={`text-[15px] font-bold ${danger ? 'text-danger' : ''}`}>{title}</div>
+        <div className={`text-[15px] font-bold ${danger ? 'text-danger-ink' : ''}`}>{title}</div>
         <div className="text-[12.5px] text-ink-3">{subtitle}</div>
       </div>
     </button>

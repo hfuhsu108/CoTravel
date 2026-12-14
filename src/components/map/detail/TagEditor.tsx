@@ -47,6 +47,8 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ',') {
+            // 注音選字的 Enter／標點不能當成加入；Safari 不支援 isComposing，要靠 keyCode 229 補
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             e.preventDefault()
             addTag()
           }

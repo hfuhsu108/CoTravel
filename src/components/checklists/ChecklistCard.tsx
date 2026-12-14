@@ -79,7 +79,10 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
                   >
                     {it.is_checked && <Icon name="check" size={7} />}
                   </span>
-                  <span className={`line-clamp-1 ${it.is_checked ? 'text-ink-4' : 'text-ink-2'}`}>
+                  {/* 完成項靠勾號＋刪除線區分，字色同未完成：ink-3 在彩色卡底只有 3.85–4.2:1，ink-2 在 11 色皆 ≥5.39 */}
+                  <span
+                    className={`line-clamp-1 text-ink-2 ${it.is_checked ? 'line-through decoration-ink-3' : ''}`}
+                  >
                     {it.text || '　'}
                   </span>
                 </span>

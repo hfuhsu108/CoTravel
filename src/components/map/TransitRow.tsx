@@ -46,7 +46,7 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
             <span className="num text-[12.5px] font-bold text-ink-3">· {transport.cost_text}</span>
           )}
           {latestDeparture != null && (
-            <span className="num text-[12px] font-bold text-[#b9762a]">
+            <span className="num text-[12px] font-bold text-warn-ink">
               · 最晚 {formatMin(latestDeparture)} 出發
             </span>
           )}

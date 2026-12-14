@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
         title,
         body,
         tag: `reminder-${reminder.id}`,
-        url: `/CoTravel/#/trip/${reminder.trip_id}`,
+        url: `/CoTravel/#/trips/${reminder.trip_id}/map`,
       })
 
       for (const sub of subs as PushSub[]) {

@@ -120,7 +120,7 @@ export default function DocActionsSheet({
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {error}
           </div>
         )}
@@ -137,6 +137,8 @@ export default function DocActionsSheet({
                 onChange={(e) => setNameDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
+                    // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     e.preventDefault()
                     void saveName()
                   } else if (e.key === 'Escape') {
@@ -253,7 +255,7 @@ export default function DocActionsSheet({
             type="button"
             disabled={busy}
             onClick={handleDelete}
-            className="flex items-center gap-3 rounded-md p-4 text-left text-danger active:scale-[0.99] disabled:opacity-60"
+            className="flex items-center gap-3 rounded-md p-4 text-left text-danger-ink active:scale-[0.99] disabled:opacity-60"
             style={{ background: 'var(--pink-soft)' }}
           >
             <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-white/70">

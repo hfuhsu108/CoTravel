@@ -5,7 +5,7 @@ import type { Document } from '../../lib/types'
 import { updateNote } from '../../lib/documents'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import Sheet from '../ui/Sheet'
+import Sheet, { confirmDiscard } from '../ui/Sheet'
 import Button from '../ui/Button'
 import { inputClassName } from '../ui/Field'
 import { categoryLabel } from './docMeta'
@@ -37,6 +37,8 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
   const [content, setContent] = useState(doc.content ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const dirty =
+    mode === 'edit' && !busy && (title !== doc.file_name || content !== (doc.content ?? ''))
 
   async function handleSave() {
     if (!title.trim()) {
@@ -69,7 +71,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
   }
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={onClose} dirty={dirty}>
       <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
         <div className="mb-2 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -82,7 +84,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => confirmDiscard(dirty) && onClose()}
             aria-label="關閉"
             className="flex h-8 w-8 flex-none items-center justify-center text-ink-3"
           >
@@ -91,7 +93,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {error}
           </div>
         )}
@@ -119,7 +121,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
                     variant="soft"
                     disabled={busy}
                     onClick={handleDelete}
-                    className="!bg-pink-soft !text-danger"
+                    className="!bg-pink-soft !text-danger-ink"
                   >
                     <Icon name="trash" size={17} /> 刪除
                   </Button>
@@ -155,6 +157,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
                 variant="ghost"
                 disabled={busy}
                 onClick={() => {
+                  if (!confirmDiscard(dirty)) return
                   setTitle(doc.file_name)
                   setContent(doc.content ?? '')
                   setMode('view')

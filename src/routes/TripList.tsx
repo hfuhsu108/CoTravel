@@ -138,7 +138,7 @@ export default function TripList() {
 
       <div className="flex-1 overflow-y-auto px-4 pb-[30px] pt-1">
         {notice && (
-          <div className="mb-3 mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+          <div className="mb-3 mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
             {notice}
           </div>
         )}
@@ -147,7 +147,7 @@ export default function TripList() {
 
         {error && (
           <div className="flex flex-col items-center gap-3 py-16 text-center">
-            <p className="text-sm text-danger">{error}</p>
+            <p className="text-sm text-danger-ink">{error}</p>
             <Button
               variant="soft"
               onClick={() => {

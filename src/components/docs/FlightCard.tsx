@@ -14,6 +14,7 @@ interface FlightCardProps {
   onEdit: () => void
   onDelete: () => Promise<void>
   onViewTicket: () => void
+  readOnly?: boolean // 離線：寫入不會成功，不顯示編輯/刪除
 }
 
 // 航班摘要卡（功能 5）：航班編號、起訖機場與當地時間+時區、飛行時數、時差、機票檔、編輯/刪除。
@@ -26,6 +27,7 @@ export default function FlightCard({
   onEdit,
   onDelete,
   onViewTicket,
+  readOnly = false,
 }: FlightCardProps) {
   const { transport: t, fromItem, toItem } = flight
   const [busy, setBusy] = useState(false)
@@ -53,26 +55,28 @@ export default function FlightCard({
           <Icon name="plane" size={15} />
           <span className="num">{t.flight_no || '航班'}</span>
         </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onEdit}
-            aria-label="編輯航班"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
-          >
-            <Icon name="edit" size={16} />
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDelete}
-            aria-label="刪除航班"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
-          >
-            <Icon name="trash" size={16} />
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="-my-1 flex items-center gap-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onEdit}
+              aria-label="編輯航班"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
+            >
+              <Icon name="edit" size={16} />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleDelete}
+              aria-label="刪除航班"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-3 active:scale-90 disabled:opacity-50"
+            >
+              <Icon name="trash" size={16} />
+            </button>
+          </div>
+        )}
       </div>
 
       <FlightSchedule
@@ -82,7 +86,7 @@ export default function FlightCard({
       />
 
       {dateOutside && (
-        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-[#b9762a]">
+        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-warn-ink">
           航班日期不在旅程日期範圍內
         </div>
       )}
@@ -104,7 +108,7 @@ export default function FlightCard({
       )}
 
       {error && (
-        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] text-[#b9762a]">{error}</div>
+        <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] text-warn-ink">{error}</div>
       )}
     </div>
   )

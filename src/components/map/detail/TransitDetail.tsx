@@ -347,7 +347,7 @@ export default function TransitDetail({
               type="button"
               disabled={busy}
               onClick={handleRemove}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger active:scale-[0.98] disabled:opacity-50"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
               style={{ background: 'var(--pink-soft)' }}
             >
               <Icon name="trash" size={16} /> 移除這段航班
@@ -425,7 +425,7 @@ export default function TransitDetail({
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">{error}</div>
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>
         )}
 
         {mode === 'custom' ? (
@@ -576,7 +576,7 @@ export default function TransitDetail({
               type="button"
               disabled={busy}
               onClick={handleRemove}
-              className="flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger active:scale-[0.98] disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
               style={{ background: 'var(--pink-soft)' }}
             >
               <Icon name="trash" size={16} /> 移除這段交通
@@ -611,7 +611,7 @@ function TransitEmbedFallback({
 }) {
   return (
     <div className="mb-4">
-      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-[#b9762a]">
+      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-warn-ink">
         查不到大眾運輸路線——這個地區（如日本）Google 不開放給第三方 App，或這段真的沒有班次。
         {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自定義」保存。' : ''}
       </div>

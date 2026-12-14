@@ -3,6 +3,7 @@ import { APIProvider } from '@vis.gl/react-google-maps'
 import { addItem, listDays, updateItem } from '../../lib/itinerary'
 import { upsertTransport, type FlightView } from '../../lib/transports'
 import { uploadDocument, linkDocumentToTransport } from '../../lib/documents'
+import { tryCacheDocument } from '../../lib/documentView'
 import { logActivity } from '../../lib/activity'
 import {
   tzForCoords,
@@ -13,10 +14,10 @@ import {
 } from '../../lib/time'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
-import Sheet from '../ui/Sheet'
+import Sheet, { confirmDiscard } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
-import Time24Field from '../ui/Time24Field'
+import Time24Field, { isTime24 } from '../ui/Time24Field'
 import Icon from '../Icon'
 import PlaceSearch, { type PickedPlace } from '../map/PlaceSearch'
 
@@ -25,7 +26,7 @@ interface FlightFormSheetProps {
   meId: string
   flight?: FlightView | null // 提供＝編輯既有航班（機場固定，只改時間/編號/備註/機票）
   onClose: () => void
-  onSaved: () => void // 通知 DocsTab 重新載入航班
+  onSaved: (cacheFailed?: boolean) => void // 通知 DocsTab 重新載入航班；附檔離線下載失敗時帶 true
 }
 
 function todayStr(): string {
@@ -86,6 +87,14 @@ export default function FlightFormSheet({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // 與開啟時的內容比對：有改過才算未存（點遮罩/Esc/X/切分頁先確認）
+  const formSnapshot = JSON.stringify([
+    flightNo, depAirport?.name ?? '', arrAirport?.name ?? '', departDate, departTime,
+    arriveDate, arriveTime, departTerminal, arriveTerminal, notes,
+  ])
+  const [initialSnapshot] = useState(formSnapshot)
+  const dirty = !busy && (formSnapshot !== initialSnapshot || ticketFile !== null)
+
   // 機場時區（編輯用既有 item，新增用座標推）
   const departTz = flight?.fromItem?.timezone ?? tzForCoords(depAirport?.lat, depAirport?.lng)
   const arriveTz = flight?.toItem?.timezone ?? tzForCoords(arrAirport?.lat, arrAirport?.lng)
@@ -106,6 +115,8 @@ export default function FlightFormSheet({
     !!arrAirport &&
     !!departLocal &&
     !!arriveLocal &&
+    isTime24(departTime) &&
+    isTime24(arriveTime) &&
     !!departTz &&
     !!arriveTz &&
     !negativeSpan
@@ -204,9 +215,12 @@ export default function FlightFormSheet({
         notes: notes.trim() || null,
       })
 
+      // 機票要在落地沒網路時打得開：附檔與一般上傳一樣下載到這台裝置
+      let cacheFailed = false
       if (ticketFile) {
         const doc = await uploadDocument({ trip_id: tripId, category: 'flight', file: ticketFile })
         await linkDocumentToTransport(doc.id, transport.id)
+        cacheFailed = !(await tryCacheDocument(doc.storage_path))
       }
 
       const route = `${depAirport.name} → ${arrAirport.name}`
@@ -218,7 +232,7 @@ export default function FlightFormSheet({
           ? `更新了航班 ${flightNo.trim()}（${route}）`.trim()
           : `新增航班 ${flightNo.trim()}（${route}）`.trim(),
       )
-      onSaved()
+      onSaved(cacheFailed)
       onClose()
     } catch (e) {
       setError(errMessage(e))
@@ -228,7 +242,7 @@ export default function FlightFormSheet({
 
   return (
     <>
-      <Sheet onClose={onClose}>
+      <Sheet onClose={onClose} dirty={dirty}>
         {/* min-h-0：包裝層自己也是 dialog 的 flex 子項，不加就被長內容撐開、把釘底按鈕擠出畫面
             （max-h-full 對 auto 高度父層無效，見 gotcha-sheet-flex-scroll） */}
         <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
@@ -236,7 +250,7 @@ export default function FlightFormSheet({
             <h2 className="text-xl font-bold">{isEdit ? '編輯航班' : '新增航班'}</h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => confirmDiscard(dirty) && onClose()}
               aria-label="關閉"
               className="flex h-8 w-8 items-center justify-center text-ink-3"
             >
@@ -254,8 +268,9 @@ export default function FlightFormSheet({
               />
             </Field>
 
-            <div className="flex gap-3">
-              <div className="flex-1">
+            {/* 機場名常很長：窄螢幕上下排，並排時各只剩約 150px 會被截斷 */}
+            <div className="flex flex-col min-[390px]:flex-row min-[390px]:gap-3">
+              <div className="min-w-0 flex-1">
                 <Field label="出發機場">
                   <AirportField
                     airport={depAirport}
@@ -264,7 +279,7 @@ export default function FlightFormSheet({
                   />
                 </Field>
               </div>
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <Field label="抵達機場">
                   <AirportField
                     airport={arrAirport}
@@ -298,8 +313,9 @@ export default function FlightFormSheet({
               </div>
             </div>
 
-            <div className="flex gap-3">
-              <div className="flex-1">
+            {/* <390px 兩欄放不下原生日期欄（會水平溢出、標籤被捲走）→ 改上下排 */}
+            <div className="flex flex-col gap-3 min-[390px]:flex-row">
+              <div className="min-w-0 flex-1">
                 <Field label="出發時間（當地）">
                   <input
                     type="date"
@@ -355,7 +371,7 @@ export default function FlightFormSheet({
             )}
 
             {negativeSpan && (
-              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[11px] text-[13px] font-bold text-[#b9762a]">
+              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[11px] text-[13px] font-bold text-warn-ink">
                 抵達時間早於出發時間（已按兩地時區換算），請確認日期與時間
               </div>
             )}
@@ -384,7 +400,7 @@ export default function FlightFormSheet({
           </div>
 
           {error && (
-            <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-[#b9762a]">
+            <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
               {error}
             </div>
           )}
