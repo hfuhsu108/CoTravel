@@ -11,7 +11,13 @@ import { displayName } from '../../lib/itinerary'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
 import { fetchPoiDetails, type PoiDetails } from '../../lib/places'
-import { DEFAULT_LIST_COLOR, DEFAULT_LIST_ICON, safeListIcon } from '../../lib/bookmarkLists'
+import {
+  DEFAULT_LIST_COLOR,
+  DEFAULT_LIST_ICON,
+  mixHex,
+  readableOn,
+  safeListIcon,
+} from '../../lib/bookmarkLists'
 import Icon, { type IconName } from '../Icon'
 import MapCircle from './MapCircle'
 import DayRoutes, { type RouteStop } from './DayRoutes'
@@ -301,9 +307,12 @@ function CircleMarker({
 }) {
   const base = scheduled ? 34 : 28
   const size = selected ? base + 6 : base
-  const bg = scheduled
-    ? `color-mix(in srgb, ${color} 85%, #000)`
-    : `color-mix(in srgb, ${color} 72%, #fff)`
+  // 在 JS 算出實際底色，才能依對比選白色或深墨圖示；顏色不是 #rrggbb 時退回 CSS 混色＋白圖示
+  const mixed = scheduled ? mixHex(color, '#000000', 0.85) : mixHex(color, '#ffffff', 0.72)
+  const bg =
+    mixed ??
+    (scheduled ? `color-mix(in srgb, ${color} 85%, #000)` : `color-mix(in srgb, ${color} 72%, #fff)`)
+  const fg = mixed ? readableOn(mixed) : '#fff'
   return (
     <div
       style={{
@@ -328,7 +337,7 @@ function CircleMarker({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: '#fff',
+          color: fg,
         }}
       >
         <Icon name={icon} size={Math.round(size * 0.44)} fill />

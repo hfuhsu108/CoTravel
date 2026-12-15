@@ -34,7 +34,8 @@ export default function GroupHeader({
           type="button"
           onClick={onToggle}
           className="flex h-7 w-7 items-center justify-center text-ink-2"
-          aria-label={open ? '收合' : '展開'}
+          aria-label={`${open ? '收合' : '展開'}${title}`}
+          aria-expanded={open}
         >
           <span
             className="flex transition-transform duration-200"

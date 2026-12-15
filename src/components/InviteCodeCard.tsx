@@ -4,15 +4,18 @@ import Icon from './Icon'
 // 6 碼邀請碼大卡（建立完成、三點選單「顯示邀請碼」共用）。附複製鈕方便分享給夥伴。
 export default function InviteCodeCard({ code }: { code: string | null }) {
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
 
   async function copy() {
     if (!code) return
     try {
       await navigator.clipboard.writeText(code)
+      setCopyFailed(false)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
-      // 部分瀏覽器/非安全環境無 clipboard 權限：靜默略過，使用者仍可手動讀碼
+      // 部分瀏覽器/非安全環境無 clipboard 權限：按了沒反應會讓人以為已複製，明講改用手動
+      setCopyFailed(true)
     }
   }
 
@@ -39,6 +42,11 @@ export default function InviteCodeCard({ code }: { code: string | null }) {
       >
         <Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? '已複製' : '複製邀請碼'}
       </button>
+      {copyFailed && (
+        <p role="status" className="text-center text-[12.5px] font-semibold text-danger-ink">
+          複製失敗，請手動輸入這 6 碼
+        </p>
+      )}
     </div>
   )
 }

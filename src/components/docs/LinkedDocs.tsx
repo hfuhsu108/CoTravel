@@ -34,6 +34,7 @@ export default function LinkedDocs({ docs, onManage, disabledReason }: LinkedDoc
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
           className="flex items-center gap-[6px] font-round text-xs font-bold uppercase tracking-[0.14em] text-ink-3"
         >
           <Icon name={open ? 'chevD' : 'chevR'} size={15} />

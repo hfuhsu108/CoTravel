@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTripRealtime } from '../../../lib/tripRealtime'
 import {
   DEFAULT_LIST_COLOR,
   DEFAULT_LIST_ICON,
   LIST_COLORS,
+  LIST_COLOR_LABELS,
   LIST_ICONS,
+  LIST_ICON_LABELS,
+  readableOn,
   createBookmarkList,
   deleteBookmarkList,
   ensureListsExist,
@@ -235,8 +238,8 @@ export default function ListsPanel() {
 function ListChip({ icon, color, size = 34 }: { icon: IconName; color: string; size?: number }) {
   return (
     <span
-      className="flex flex-none items-center justify-center rounded-full text-white"
-      style={{ width: size, height: size, background: color }}
+      className="flex flex-none items-center justify-center rounded-full"
+      style={{ width: size, height: size, background: color, color: readableOn(color) }}
     >
       <Icon name={icon} size={Math.round(size * 0.5)} fill />
     </span>
@@ -267,6 +270,7 @@ function ListEditorCard({
   onSave: () => void
   onCancel: () => void
 }) {
+  const uid = useId()
   return (
     <div className="rounded-lg bg-surface p-[14px] shadow-1">
       <div className="mb-3 flex items-center gap-3">
@@ -291,15 +295,17 @@ function ListEditorCard({
         />
       </div>
 
-      <div className="mb-1 text-[12px] font-bold text-ink-3">圖示</div>
-      <div className="mb-3 flex flex-wrap gap-[6px]">
+      <div id={`${uid}-icon`} className="mb-1 text-[12px] font-bold text-ink-3">圖示</div>
+      <div role="group" aria-labelledby={`${uid}-icon`} className="mb-3 flex flex-wrap gap-[6px]">
         {LIST_ICONS.map((ic) => (
           <button
             key={ic}
             type="button"
             disabled={busy}
             onClick={() => setIcon(ic)}
-            aria-label={`圖示 ${ic}`}
+            aria-label={LIST_ICON_LABELS[ic] ?? ic}
+            aria-pressed={icon === ic}
+            title={LIST_ICON_LABELS[ic] ?? ic}
             className={`flex h-9 w-9 items-center justify-center rounded-[10px] border transition ${
               icon === ic ? 'border-primary bg-primary-soft text-primary-deep' : 'border-line text-ink-3'
             }`}
@@ -310,19 +316,26 @@ function ListEditorCard({
         ))}
       </div>
 
-      <div className="mb-1 text-[12px] font-bold text-ink-3">顏色</div>
-      <div className="mb-3 flex flex-wrap gap-[8px]">
+      <div id={`${uid}-color`} className="mb-1 text-[12px] font-bold text-ink-3">顏色</div>
+      <div role="group" aria-labelledby={`${uid}-color`} className="mb-3 flex flex-wrap gap-[8px]">
         {LIST_COLORS.map((c) => (
           <button
             key={c}
             type="button"
             disabled={busy}
             onClick={() => setColor(c)}
-            aria-label={`顏色 ${c}`}
+            aria-label={LIST_COLOR_LABELS[c] ?? c}
+            aria-pressed={color === c}
+            title={LIST_COLOR_LABELS[c] ?? c}
             className="flex h-8 w-8 items-center justify-center rounded-full"
-            style={{ background: c, outline: color === c ? '2.5px solid var(--ink)' : 'none', outlineOffset: 2 }}
+            style={{
+              background: c,
+              color: readableOn(c),
+              outline: color === c ? '2.5px solid var(--ink)' : 'none',
+              outlineOffset: 2,
+            }}
           >
-            {color === c && <Icon name="check" size={16} className="text-white" />}
+            {color === c && <Icon name="check" size={16} />}
           </button>
         ))}
       </div>

@@ -152,12 +152,13 @@ export default function DocLinkSheet({
                     className="flex items-center gap-[11px] rounded-lg bg-surface p-[10px] text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
                   >
                     <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-primary-soft text-primary-deep">
-                      <Icon name={categoryIcon(d.category)} size={18} />
+                      <Icon name={d.kind === 'note' ? 'note' : categoryIcon(d.category)} size={18} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[14px] font-bold">{d.file_name}</div>
                       <div className="text-[12px] font-semibold text-ink-3">
                         {categoryLabel(d.category)}
+                        {d.kind === 'note' ? ' · 備忘錄' : ''}
                       </div>
                     </div>
                     <span

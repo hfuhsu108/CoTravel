@@ -69,7 +69,16 @@ export default function ChecklistDetail({
   onCopyToTrip,
   onEdited,
 }: ChecklistDetailProps) {
-  const [error, setError] = useState<string | null>(null)
+  // 錯誤記下來源欄位（草稿 key）：自動儲存的失敗可能在較新輸入還沒送出前就回來，
+  // 之後同一欄位存成功、改回或捨棄時要能只清掉它自己的那則，不誤清其他列的錯誤
+  const [errorState, setErrorState] = useState<{ msg: string; key: string | null } | null>(null)
+  const error = errorState?.msg ?? null
+  function setError(msg: string | null, key: string | null = null) {
+    setErrorState(msg === null ? null : { msg, key })
+  }
+  function clearErrorFor(key: string) {
+    setErrorState((prev) => (prev?.key === key ? null : prev))
+  }
   const [menuOpen, setMenuOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [focusReq, setFocusReq] = useState<FocusReq | null>(null)
@@ -117,6 +126,7 @@ export default function ChecklistDetail({
     const saved = getConfirmed(titleKey)?.trim() ?? savedTitleRef.current
     if (next === saved && !isSaving(titleKey)) {
       clearDraft(titleKey)
+      clearErrorFor(titleKey)
       if (list.title !== saved) onListPatched({ title: saved })
       return
     }
@@ -126,13 +136,14 @@ export default function ChecklistDetail({
     saveWithDraft(titleKey, v, () => renameChecklist(list.id, next))
       .then(() => {
         if (titleSeq.current === seq) savedTitleRef.current = next
+        clearErrorFor(titleKey)
       })
       .catch((e) => {
         // 後面已有較新的一筆就交給它：不退回畫面、也不報錯——新的那筆成功時這個錯誤已無需處理，
         // 失敗時會自己報。輸入框靠草稿保留新字
         if (titleSeq.current !== seq) return
         onListPatched({ title: getConfirmed(titleKey)?.trim() ?? savedTitleRef.current })
-        setError(errMessage(e))
+        setError(errMessage(e), titleKey)
       })
   }
   const titleSave = useDebouncedSave<string>(saveTitle)
@@ -160,6 +171,7 @@ export default function ChecklistDetail({
     const saved = getConfirmed(key) ?? savedText
     if (text === saved && !isSaving(key)) {
       clearDraft(key)
+      clearErrorFor(key)
       if (item.text !== saved)
         onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: saved } : p)))
       return
@@ -170,12 +182,13 @@ export default function ChecklistDetail({
     onEdited()
     try {
       await saveWithDraft(key, text, () => updateChecklistItem(item.id, { text }))
+      clearErrorFor(key)
     } catch (e) {
       // 較新的一次已送出就交給它：不退回（免得蓋回更舊的字）、也不報錯（新的成功時此錯已無需處理）
       if (saveSeq.current.get(item.id) !== seq) return
       const back = getConfirmed(key) ?? savedText
       onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: back } : p)))
-      setError(errMessage(e))
+      setError(errMessage(e), key)
     }
   }
 
@@ -371,8 +384,10 @@ export default function ChecklistDetail({
     onFocusHandled: clearFocusReq,
     onToggle: handleToggle,
     onSaveText: handleSaveText,
-    onDiscardText: (item: ChecklistItem, savedText: string) =>
-      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: savedText } : p))),
+    onDiscardText: (item: ChecklistItem, savedText: string) => {
+      clearErrorFor(itemDraftKey(item.id))
+      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: savedText } : p)))
+    },
     onEnter: handleEnter,
     onMergeBack: handleMergeBack,
     onIndent: handleIndent,
@@ -433,6 +448,7 @@ export default function ChecklistDetail({
               // 先取確認值再清草稿（clearDraft 會一併丟掉確認值）
               const saved = savedTitleRef.current
               clearDraft(titleKey)
+              clearErrorFor(titleKey)
               setTitleDraft(saved)
               if (list.title !== saved) onListPatched({ title: saved })
             }}

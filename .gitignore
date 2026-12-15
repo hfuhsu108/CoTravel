@@ -33,3 +33,6 @@ pnpm-debug.log*
 
 # PWA 自動產生
 dev-dist
+
+# 一次性診斷／驗證腳本
+tmp/

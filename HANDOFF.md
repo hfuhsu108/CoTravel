@@ -31,6 +31,18 @@
 
 | 圖示盤點 #3、#5–#18、#20 | `Icon.tsx` 新增 unschedule／locate／directions／route／saved／grip／area／folder／folderOpen／note／history。旅程 pin→bag；導航 nav→directions；我的位置→locate；路線開關、自訂交通、交通標題→route；行程警示 clock→warn；「已下載」與「下載供離線」cloud→saved；握把 move→grip；複製邀請碼、複製景點→copy；區域 layers→area；變更分類→folderOpen；分類「其他」→folder；備忘錄 edit→note；過往旅程→history；分組選單圖示格加 fill。#19 經核對已是 Notion 式（chevD 收合時旋轉 -90°），不改；`DocsTab:520` 雲＝線上狀態，報告誤列，不改 | 約 25 檔 |
 
+
+## 2b. 第六輪（依 `records/2026-12-15-Codex-同行第五輪修正與圖示覆核.md`，使用者「全部照這個方向改」）
+
+| 項目 | 改法 | 檔案 |
+|---|---|---|
+| 清單存好仍顯示舊失敗 | 錯誤記下來源欄位 key；同欄位存成功、改回已存、捨棄時只清自己的錯誤 | `ChecklistDetail.tsx` |
+| 分組選擇器報讀代碼 | 40 圖示、10 色票加中文名（`LIST_ICON_LABELS`／`LIST_COLOR_LABELS`）＋`aria-pressed`、`role="group"` | `bookmarkLists.ts`、`ListsPanel.tsx` |
+| 連結文件備忘錄失去型別 | 比照 `LinkedDocs` 顯示便利貼＋「· 備忘錄」 | `DocLinkSheet.tsx` |
+| 淡色 marker 圖示看不清（原 #22） | `readableOn()` 依底色在白與 `--ink` 取對比高者；marker、預覽徽章、色票勾號共用。`tmp/contrast.mjs` 實測 30 組最低 4.04∶1 | `bookmarkLists.ts`、`TripMap.tsx`、`ListsPanel.tsx` |
+| 複製邀請碼失敗無回饋 | 顯示「複製失敗，請手動輸入這 6 碼」 | `InviteCodeCard.tsx` |
+| 展開鈕缺狀態 | 補 `aria-expanded`（過往旅程另補對象名） | `LinkedDocs.tsx`、`GroupHeader.tsx` |
+
 ## 3. 待辦
 
 - 圖示盤點報告：`docs/tasks/2026-12-15-圖示盤點與建議.md`（待使用者逐條裁決）
