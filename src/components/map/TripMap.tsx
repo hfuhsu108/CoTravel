@@ -143,19 +143,10 @@ export default function TripMap({
           ),
       )}
 
-      {/* 書籤：水滴，套所屬清單的 icon + 顏色（取 tags 第一個有 metadata 的清單，無則回退預設） */}
+      {/* 書籤（未排入）：清單色調淡的圓圈＋清單圖示 */}
       {bookmarks.map((b) => {
         if (b.lat == null || b.lng == null) return null
-        let icon: IconName = DEFAULT_LIST_ICON
-        let color = DEFAULT_LIST_COLOR
-        for (const tag of b.tags) {
-          const m = listMetaByName.get(tag)
-          if (m) {
-            icon = safeListIcon(m.icon)
-            color = m.color
-            break
-          }
-        }
+        const { icon, color } = listStyleOf(b, listMetaByName)
         return (
           <AdvancedMarker
             key={b.id}
@@ -164,31 +155,40 @@ export default function TripMap({
             zIndex={selectedItemId === b.id ? 21 : 6}
             onClick={() => onSelectItem(b)}
           >
-            <ListMarker icon={icon} color={color} dim={!!selectedItemId && selectedItemId !== b.id} />
+            <CircleMarker
+              icon={icon}
+              color={color}
+              scheduled={false}
+              selected={selectedItemId === b.id}
+              dim={!!selectedItemId && selectedItemId !== b.id}
+            />
           </AdvancedMarker>
         )
       })}
 
-      {/* 定點：編號水滴 pin */}
-      {points.map(
-        (p) =>
-          p.lat != null &&
-          p.lng != null && (
-            <AdvancedMarker
-              key={p.id}
-              position={{ lat: p.lat, lng: p.lng }}
-              anchorPoint={AdvancedMarkerAnchorPoint.BOTTOM}
-              zIndex={selectedItemId === p.id ? 22 : 8}
-              onClick={() => onSelectItem(p)}
-            >
-              <PinMarker
-                n={numberOf.get(p.id) ?? 0}
-                selected={selectedItemId === p.id}
-                dim={!!selectedItemId && selectedItemId !== p.id}
-              />
-            </AdvancedMarker>
-          ),
-      )}
+      {/* 定點（已排入當天）：清單色調深的圓圈＋清單圖示，編號放右上 */}
+      {points.map((p) => {
+        if (p.lat == null || p.lng == null) return null
+        const { icon, color } = listStyleOf(p, listMetaByName)
+        return (
+          <AdvancedMarker
+            key={p.id}
+            position={{ lat: p.lat, lng: p.lng }}
+            anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+            zIndex={selectedItemId === p.id ? 22 : 8}
+            onClick={() => onSelectItem(p)}
+          >
+            <CircleMarker
+              icon={icon}
+              color={color}
+              scheduled
+              n={numberOf.get(p.id) ?? 0}
+              selected={selectedItemId === p.id}
+              dim={!!selectedItemId && selectedItemId !== p.id}
+            />
+          </AdvancedMarker>
+        )
+      })}
       {myLocation && (
         <AdvancedMarker
           position={{ lat: myLocation.lat, lng: myLocation.lng }}
@@ -269,67 +269,95 @@ function BoundsReporter({ onChange }: { onChange: (b: google.maps.LatLngBoundsLi
   return null
 }
 
-function PinMarker({ n, selected, dim }: { n: number; selected: boolean; dim: boolean }) {
-  const w = selected ? 44 : 38
-  const h = selected ? 54 : 47
+// 取 tags 第一個有 metadata 的清單決定 icon/顏色，無則回退預設——書籤與已排入定點共用同一規則，
+// 地點排入當天後仍看得出原本屬於哪個清單
+function listStyleOf(
+  item: Item,
+  listMetaByName: Map<string, { icon: string; color: string }>,
+): { icon: IconName; color: string } {
+  for (const tag of item.tags) {
+    const m = listMetaByName.get(tag)
+    if (m) return { icon: safeListIcon(m.icon), color: m.color }
+  }
+  return { icon: DEFAULT_LIST_ICON, color: DEFAULT_LIST_COLOR }
+}
+
+// Google 地圖式圓圈 marker：已排入用清單色加深、未排入（書籤）調淡，以深淺區分而不另換色系。
+// 圖示一律實心：Icon 預設對 heart/star 走空心線稿，縮在小圓裡只剩一圈細線。
+function CircleMarker({
+  icon,
+  color,
+  scheduled,
+  n,
+  selected,
+  dim,
+}: {
+  icon: IconName
+  color: string
+  scheduled: boolean
+  n?: number
+  selected: boolean
+  dim: boolean
+}) {
+  const base = scheduled ? 34 : 28
+  const size = selected ? base + 6 : base
+  const bg = scheduled
+    ? `color-mix(in srgb, ${color} 85%, #000)`
+    : `color-mix(in srgb, ${color} 72%, #fff)`
   return (
     <div
       style={{
         position: 'relative',
+        width: size,
+        height: size,
         opacity: dim ? 0.45 : 1,
         transition: 'opacity .2s',
-        filter: 'drop-shadow(0 4px 6px rgba(60,46,120,.3))',
       }}
     >
-      <svg width={w} height={h} viewBox="0 0 38 47">
-        <path
-          d="M19 0a19 19 0 0 0-19 19c0 13 19 28 19 28s19-15 19-28A19 19 0 0 0 19 0Z"
-          fill={selected ? 'var(--primary-deep)' : 'var(--primary)'}
-          stroke="#fff"
-          strokeWidth="2.5"
-        />
-      </svg>
-      <span
-        style={{
-          position: 'absolute',
-          top: selected ? 7 : 6,
-          left: 0,
-          right: 0,
-          textAlign: 'center',
-          color: '#fff',
-          fontWeight: 800,
-          fontSize: selected ? 17 : 15,
-          fontFamily: 'var(--ff-round)',
-        }}
-      >
-        {n}
-      </span>
-    </div>
-  )
-}
-
-// 書籤水滴 marker：套清單顏色為底、清單 icon 為白色描邊（線稿）——填滿會讓線條型圖示（摩天輪、溫泉…）糊成一塊
-function ListMarker({ icon, color, dim }: { icon: IconName; color: string; dim: boolean }) {
-  return (
-    <div style={{ opacity: dim ? 0.45 : 1, transition: 'opacity .2s' }}>
       <div
         style={{
-          width: 26,
-          height: 26,
-          borderRadius: '50% 50% 50% 2px',
-          transform: 'rotate(45deg)',
-          background: color,
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
+          borderRadius: '50%',
+          background: bg,
           border: '2.5px solid #fff',
-          boxShadow: 'var(--sh-2)',
+          boxShadow: selected
+            ? `0 0 0 3px color-mix(in srgb, ${color} 45%, transparent), var(--sh-2)`
+            : 'var(--sh-2)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
+          color: '#fff',
         }}
       >
-        <span style={{ transform: 'rotate(-45deg)', color: '#fff', display: 'flex' }}>
-          <Icon name={icon} size={14} />
-        </span>
+        <Icon name={icon} size={Math.round(size * 0.44)} fill />
       </div>
+      {n != null && n > 0 && (
+        <span
+          style={{
+            position: 'absolute',
+            top: -5,
+            left: size - 9,
+            minWidth: 18,
+            height: 18,
+            padding: '0 4px',
+            boxSizing: 'border-box',
+            borderRadius: 9,
+            background: '#fff',
+            color: `color-mix(in srgb, ${color} 60%, #000)`,
+            border: `1.5px solid color-mix(in srgb, ${color} 85%, #000)`,
+            boxShadow: 'var(--sh-1)',
+            fontFamily: 'var(--ff-round)',
+            fontWeight: 800,
+            fontSize: 11,
+            lineHeight: '15px',
+            textAlign: 'center',
+          }}
+        >
+          {n}
+        </span>
+      )}
     </div>
   )
 }

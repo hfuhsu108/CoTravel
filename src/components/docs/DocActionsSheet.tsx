@@ -190,7 +190,7 @@ export default function DocActionsSheet({
           <div className="rounded-md border border-line bg-surface p-4 shadow-1">
             <div className="mb-[10px] flex items-center gap-3">
               <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
-                <Icon name="layers" size={20} />
+                <Icon name="folderOpen" size={20} />
               </span>
               <div className="min-w-0">
                 <div className="text-[15px] font-bold">變更分類</div>
@@ -241,7 +241,7 @@ export default function DocActionsSheet({
             className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
           >
             <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
-              <Icon name={cached ? 'cloudoff' : 'cloud'} size={20} />
+              <Icon name={cached ? 'cloudoff' : 'saved'} size={20} />
             </span>
             <div className="min-w-0">
               <div className="text-[15px] font-bold">{cached ? '移除離線快取' : '下載供離線使用'}</div>

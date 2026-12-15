@@ -80,7 +80,7 @@ export default function PoiPopup({ poi, dayLabel, onClose, onAdd }: PoiPopupProp
                 onClick={() => handleAdd('bookmark')}
                 className="flex items-center gap-1 rounded-[12px] bg-pink-soft px-3 py-[7px] text-[13px] font-bold text-pink-deep active:scale-95 disabled:opacity-60"
               >
-                <Icon name="heart" size={14} /> {busy === 'bookmark' ? '加入中…' : '加入書籤'}
+                <Icon name="bookmark" size={14} /> {busy === 'bookmark' ? '加入中…' : '加入書籤'}
               </button>
             </div>
 

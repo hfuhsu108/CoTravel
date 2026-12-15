@@ -71,7 +71,7 @@ export function modeIcon(mode: TransportMode): IconName {
     case 'bike':
       return 'bicycle'
     case 'custom':
-      return 'nav'
+      return 'route'
     case 'flight':
       return 'plane'
   }

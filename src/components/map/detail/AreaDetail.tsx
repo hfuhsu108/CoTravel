@@ -66,7 +66,7 @@ export default function AreaDetail({
         title={item.name}
         badge={
           <span className="inline-flex items-center gap-[6px] rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
-            <Icon name="layers" size={13} /> 區域{item.time_slot ? ` · ${item.time_slot}` : ''}
+            <Icon name="area" size={13} /> 區域{item.time_slot ? ` · ${item.time_slot}` : ''}
           </span>
         }
       />

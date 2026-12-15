@@ -91,7 +91,7 @@ export default function DaySidebar({
             </span>
             {warningCount > 0 && (
               <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-warn-soft px-[8px] py-[2px] text-[11px] font-bold text-warn-ink">
-                <Icon name="clock" size={11} /> {warningCount} 個行程警示
+                <Icon name="warn" size={11} /> {warningCount} 個行程警示
               </span>
             )}
           </div>
@@ -105,7 +105,7 @@ export default function DaySidebar({
               aria-label={bookmarkCount > 0 ? `書籤，共 ${bookmarkCount} 筆` : '書籤'}
               className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-pink-deep shadow-1 active:scale-95"
             >
-              <Icon name="heart" size={18} />
+              <Icon name="bookmark" size={18} />
               {bookmarkCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -128,7 +128,7 @@ export default function DaySidebar({
               borderColor: showRoute ? 'var(--primary-soft)' : 'var(--line)',
             }}
           >
-            <Icon name="nav" size={18} />
+            <Icon name="route" size={18} />
           </button>
           {!wide && (
             <button

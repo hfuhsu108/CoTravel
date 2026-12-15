@@ -86,7 +86,7 @@ export default function CopyToTripSheet({
                 className="flex items-center gap-3 rounded-lg bg-surface-2 px-[14px] py-[12px] text-left active:scale-[0.99] disabled:opacity-50"
               >
                 <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
-                  <Icon name="pin" size={17} />
+                  <Icon name="bag" size={17} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-bold">{t.name}</span>

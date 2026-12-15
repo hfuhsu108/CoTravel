@@ -75,7 +75,7 @@ export default function MoveRemoveActions({
             onClick={() => void run(onUnschedule)}
             className="flex flex-1 items-center justify-center gap-2 rounded-md bg-line py-[14px] text-base font-bold text-ink-2 active:scale-[0.98] disabled:opacity-50"
           >
-            <Icon name="heart" size={16} fill /> 移出這天
+            <Icon name="unschedule" size={16} /> 移出這天
           </button>
         ) : (
           <button

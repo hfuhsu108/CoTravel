@@ -188,7 +188,7 @@ export default function TripList() {
           <>
             {ongoing.length > 0 && (
               <>
-                <GroupHeader icon="pin" title="進行中" count={ongoing.length} color="var(--ok)" />
+                <GroupHeader icon="bag" title="進行中" count={ongoing.length} color="var(--ok)" />
                 {ongoing.map((t) => (
                   <div key={t.id} className="mb-[14px]">
                     <TripCard trip={t} meId={meId} big onOpen={openTrip} onMenu={offlineMode ? undefined : setMenuTrip} />
@@ -216,7 +216,7 @@ export default function TripList() {
             {past.length > 0 && (
               <>
                 <GroupHeader
-                  icon="clock"
+                  icon="history"
                   title="過往旅程"
                   count={past.length}
                   color="var(--ink-3)"

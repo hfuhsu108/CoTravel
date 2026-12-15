@@ -67,7 +67,7 @@ export default function LinkedDocs({ docs, onManage, disabledReason }: LinkedDoc
                   className="flex items-center gap-[11px] rounded-lg bg-surface p-[10px] shadow-1"
                 >
                   <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-primary-soft text-primary-deep">
-                    <Icon name={d.kind === 'note' ? 'edit' : categoryIcon(d.category)} size={18} />
+                    <Icon name={d.kind === 'note' ? 'note' : categoryIcon(d.category)} size={18} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[14px] font-bold">{d.file_name}</div>

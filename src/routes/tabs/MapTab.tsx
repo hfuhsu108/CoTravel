@@ -1014,7 +1014,7 @@ export default function MapTab() {
               {locating ? (
                 <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
               ) : (
-                <Icon name="nav" size={20} className={myLocation ? 'text-primary' : 'text-ink-2'} />
+                <Icon name="locate" size={20} className={myLocation ? 'text-primary' : 'text-ink-2'} />
               )}
             </button>
 
@@ -1024,7 +1024,7 @@ export default function MapTab() {
                 className="absolute inset-x-4 z-[55] flex items-center gap-2 rounded-2xl bg-[#2b2440] px-4 py-3 text-white shadow-3"
                 style={{ top: 'calc(env(safe-area-inset-top) + 120px)' }}
               >
-                <Icon name="layers" size={18} />
+                <Icon name="area" size={18} />
                 <span className="flex-1 text-[13px] font-semibold">點地圖選擇區域中心</span>
                 <button
                   type="button"
@@ -1278,7 +1278,7 @@ export default function MapTab() {
                   className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99]"
                 >
                   <span className="flex h-11 w-11 flex-none items-center justify-center rounded-[13px] bg-primary-soft text-primary-deep">
-                    <Icon name="layers" size={22} />
+                    <Icon name="area" size={22} />
                   </span>
                   <div>
                     <div className="text-[15px] font-bold">圈一個區域</div>

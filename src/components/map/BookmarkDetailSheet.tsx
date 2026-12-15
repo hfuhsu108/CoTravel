@@ -264,7 +264,7 @@ export default function BookmarkDetailSheet({
             className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
             style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
           >
-            <Icon name="nav" size={17} /> 導航
+            <Icon name="directions" size={17} /> 導航
           </button>
         </div>
 
@@ -314,7 +314,7 @@ export default function BookmarkDetailSheet({
               scheduled ? 'bg-line text-ink-2' : 'bg-pink-soft text-danger-ink'
             }`}
           >
-            <Icon name={scheduled ? 'heart' : 'trash'} size={16} fill={scheduled} />{' '}
+            <Icon name={scheduled ? 'bookmark' : 'trash'} size={16} fill={scheduled} />{' '}
             {bookmarkRemoveLabel(item, days)}
           </button>
         </div>

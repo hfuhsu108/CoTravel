@@ -29,7 +29,7 @@ export default function AreaCard({
           className="flex h-[58px] w-[58px] flex-none items-center justify-center rounded-full text-primary-deep"
           style={{ background: 'rgba(122,108,240,.14)', border: '2px dashed var(--primary)' }}
         >
-          <Icon name="layers" size={22} />
+          <Icon name="area" size={22} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15.5px] font-extrabold">{item.name}</div>

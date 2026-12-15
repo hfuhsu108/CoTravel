@@ -24,7 +24,7 @@ export default function GroupHeader({
     <div className="mx-1 mb-3 mt-[22px] flex items-center justify-between">
       <div className="flex items-center gap-[9px]">
         <span className="flex" style={{ color }}>
-          <Icon name={icon} size={19} fill={icon === 'pin'} />
+          <Icon name={icon} size={19} />
         </span>
         <h3 className="text-base font-bold">{title}</h3>
         <span className="rounded-full bg-line px-[9px] py-[2px] text-xs font-bold text-ink-2">{count}</span>

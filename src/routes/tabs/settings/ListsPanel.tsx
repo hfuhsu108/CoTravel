@@ -304,7 +304,8 @@ function ListEditorCard({
               icon === ic ? 'border-primary bg-primary-soft text-primary-deep' : 'border-line text-ink-3'
             }`}
           >
-            <Icon name={ic} size={18} />
+            {/* 實心：與上方預覽、地圖 marker 一致（heart/star/bookmark 不帶 fill 會變空心線稿） */}
+            <Icon name={ic} size={18} fill />
           </button>
         ))}
       </div>

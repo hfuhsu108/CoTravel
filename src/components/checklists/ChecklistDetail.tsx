@@ -28,6 +28,7 @@ import Icon, { type IconName } from '../Icon'
 import ColorPicker from './ColorPicker'
 import {
   clearDraft,
+  getConfirmed,
   getDraft,
   isSaving,
   saveWithDraft,
@@ -104,12 +105,19 @@ export default function ChecklistDetail({
   // 伺服器確認過的標題：失敗時退回這個，而不是「上一次樂觀顯示」的值（那筆可能也沒存成）
   const savedTitleRef = useRef(list.title)
   if (!isSaving(titleKey) && getDraft(titleKey) === null) savedTitleRef.current = list.title
+  else {
+    const c = getConfirmed(titleKey)
+    if (c !== null) savedTitleRef.current = c.trim()
+  }
   const titleSeq = useRef(0)
   function saveTitle(v: string) {
     const next = v.trim()
-    // 改回原值也要送：前一筆可能還在路上，不補送的話伺服器最後會留著那筆
-    if (next === list.title && !isSaving(titleKey)) {
+    // 改回原值也要送：前一筆可能還在路上，不補送的話伺服器最後會留著那筆。
+    // 比對基準用「最後確認成功的值」，list.title 是樂觀顯示，未必已存
+    const saved = getConfirmed(titleKey)?.trim() ?? savedTitleRef.current
+    if (next === saved && !isSaving(titleKey)) {
       clearDraft(titleKey)
+      if (list.title !== saved) onListPatched({ title: saved })
       return
     }
     const seq = ++titleSeq.current
@@ -120,8 +128,10 @@ export default function ChecklistDetail({
         if (titleSeq.current === seq) savedTitleRef.current = next
       })
       .catch((e) => {
-        // 後面已有較新的一筆就不退回，免得舊失敗把畫面蓋回原名；輸入框靠草稿保留新字
-        if (titleSeq.current === seq) onListPatched({ title: savedTitleRef.current })
+        // 後面已有較新的一筆就交給它：不退回畫面、也不報錯——新的那筆成功時這個錯誤已無需處理，
+        // 失敗時會自己報。輸入框靠草稿保留新字
+        if (titleSeq.current !== seq) return
+        onListPatched({ title: getConfirmed(titleKey)?.trim() ?? savedTitleRef.current })
         setError(errMessage(e))
       })
   }
@@ -147,8 +157,11 @@ export default function ChecklistDetail({
   async function handleSaveText(item: ChecklistItem, text: string, savedText: string) {
     const key = itemDraftKey(item.id)
     // 改回已存值時若前一筆還在送／排隊，仍要補送原值，否則伺服器最後留下的是那筆
-    if (text === savedText && !isSaving(key)) {
+    const saved = getConfirmed(key) ?? savedText
+    if (text === saved && !isSaving(key)) {
       clearDraft(key)
+      if (item.text !== saved)
+        onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: saved } : p)))
       return
     }
     const seq = (saveSeq.current.get(item.id) ?? 0) + 1
@@ -158,9 +171,10 @@ export default function ChecklistDetail({
     try {
       await saveWithDraft(key, text, () => updateChecklistItem(item.id, { text }))
     } catch (e) {
-      // 較新的一次已送出就不退回，免得舊請求的失敗把畫面蓋回更舊的字
-      if (saveSeq.current.get(item.id) === seq)
-        onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: savedText } : p)))
+      // 較新的一次已送出就交給它：不退回（免得蓋回更舊的字）、也不報錯（新的成功時此錯已無需處理）
+      if (saveSeq.current.get(item.id) !== seq) return
+      const back = getConfirmed(key) ?? savedText
+      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: back } : p)))
       setError(errMessage(e))
     }
   }
@@ -416,8 +430,11 @@ export default function ChecklistDetail({
           <UnsavedNote
             onRetry={() => saveTitle(titleUnsaved)}
             onDiscard={() => {
+              // 先取確認值再清草稿（clearDraft 會一併丟掉確認值）
+              const saved = savedTitleRef.current
               clearDraft(titleKey)
-              setTitleDraft(list.title)
+              setTitleDraft(saved)
+              if (list.title !== saved) onListPatched({ title: saved })
             }}
           />
         )}
@@ -489,7 +506,7 @@ export default function ChecklistDetail({
                 }}
               />
               <MenuRow
-                icon="plane"
+                icon="bag"
                 label="複製到其他旅程"
                 onClick={() => {
                   setMenuOpen(false)
@@ -627,7 +644,7 @@ function SortableRow(props: RowProps) {
           // 36px 寬、撐滿列高；-mx-[7px] 抵銷多出的寬度，列內文字位置不變
           className="-mx-[7px] flex w-9 flex-none cursor-grab items-center justify-center self-stretch text-ink-4 active:cursor-grabbing"
         >
-          <Icon name="move" size={13} />
+          <Icon name="grip" size={13} />
         </button>
       }
     />
@@ -666,6 +683,10 @@ function Row({
   // 樂觀更新會先把 item.text 改成新字，不能拿它判斷有沒有改
   const savedTextRef = useRef(item.text)
   if (stored === null && !isSaving(key)) savedTextRef.current = item.text
+  else {
+    const c = getConfirmed(key)
+    if (c !== null) savedTextRef.current = c
+  }
 
   // 共編關鍵：對方的改動會讓整包 items 被 refetch 換掉，但**正在編輯的這一列不能被蓋**，
   // 否則打到一半的字會被拉回舊值。其餘列照常即時更新。

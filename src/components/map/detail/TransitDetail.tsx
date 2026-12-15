@@ -401,7 +401,7 @@ export default function TransitDetail({
           }
           badge={
             <span className="inline-flex items-center gap-[6px] rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
-              <Icon name="nav" size={13} /> 交通
+              <Icon name="route" size={13} /> 交通
             </span>
           }
         />
@@ -546,7 +546,7 @@ export default function TransitDetail({
         <div className="mt-2 flex flex-col gap-[10px]">
           {fromCoord && toCoord && (
             <Button variant={mode === 'custom' ? 'soft' : 'primary'} block onClick={openNavigation}>
-              <Icon name="nav" size={17} /> 開啟路線導航
+              <Icon name="directions" size={17} /> 開啟路線導航
             </Button>
           )}
 

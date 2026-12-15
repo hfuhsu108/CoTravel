@@ -31,7 +31,7 @@ export default function DocRow({
       style={disabled ? { opacity: 0.5, boxShadow: 'none', filter: 'grayscale(.6)' } : undefined}
     >
       <span className="flex h-[54px] w-[46px] flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
-        <Icon name={doc.kind === 'note' ? 'edit' : categoryIcon(doc.category)} size={22} />
+        <Icon name={doc.kind === 'note' ? 'note' : categoryIcon(doc.category)} size={22} />
       </span>
 
       <div className="min-w-0 flex-1">
@@ -52,7 +52,7 @@ export default function DocRow({
             (cached ? (
               // 強調「這台」：文件兩人共用，但下載是各自裝置的事
               <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-[2px] text-[11px] font-bold text-ok-ink">
-                <Icon name="cloud" size={12} /> 這台已下載
+                <Icon name="saved" size={12} /> 這台已下載
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full bg-line px-2 py-[2px] text-[11px] font-bold text-ink-2">

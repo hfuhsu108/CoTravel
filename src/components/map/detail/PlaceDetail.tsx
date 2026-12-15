@@ -405,7 +405,7 @@ export default function PlaceDetail({
         onClick={() => void onDuplicate()}
         className="mb-[10px] flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[13px] text-[15px] font-bold text-primary-deep active:scale-[0.98] disabled:opacity-60"
       >
-        <Icon name="plus" size={17} /> 複製景點
+        <Icon name="copy" size={17} /> 複製景點
       </button>
 
       <div className="mb-[10px]">
@@ -415,7 +415,7 @@ export default function PlaceDetail({
           className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
           style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
         >
-          <Icon name="nav" size={17} /> 導航
+          <Icon name="directions" size={17} /> 導航
         </button>
       </div>
 

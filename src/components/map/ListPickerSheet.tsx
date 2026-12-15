@@ -102,7 +102,7 @@ export default function ListPickerSheet({
                     on ? 'bg-primary text-white' : 'border border-line bg-surface-2 text-ink-2'
                   }`}
                 >
-                  <Icon name={on ? 'check' : 'bookmark'} size={14} />
+                  <Icon name={on ? 'check' : 'tag'} size={14} />
                   {t}
                 </button>
               )
@@ -144,7 +144,7 @@ export default function ListPickerSheet({
 
         <div className="pt-3">
           <Button variant="primary" block disabled={busy} onClick={confirm}>
-            <Icon name="heart" size={17} /> {busy ? '加入中…' : '加入書籤'}
+            <Icon name="bookmark" size={17} /> {busy ? '加入中…' : '加入書籤'}
           </Button>
         </div>
       </div>

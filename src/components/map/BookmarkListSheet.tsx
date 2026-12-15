@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
 import { bookmarkRemoveLabel, confirmBookmarkRemoval, scheduledDayText } from '../../lib/bookmarkRemoval'
@@ -143,7 +143,7 @@ export default function BookmarkListSheet({
                   aria-pressed={activeTab === sec.tag}
                   className={chipClass(activeTab === sec.tag, untagged)}
                 >
-                  {!untagged && <Icon name="bookmark" size={12} />}
+                  {!untagged && <Icon name="tag" size={12} />}
                   {/* 不再額外降透明度：未選分組的小數字原本只有約 2.69:1 */}
                   {sec.tag} <span className="num">{sec.items.length}</span>
                 </button>
@@ -175,7 +175,7 @@ export default function BookmarkListSheet({
                           : 'bg-primary-soft text-primary-deep'
                       }`}
                     >
-                      {sec.tag !== UNTAGGED && <Icon name="bookmark" size={12} />}
+                      {sec.tag !== UNTAGGED && <Icon name="tag" size={12} />}
                       {sec.tag}
                     </span>
                     <span className="num text-[12px] text-ink-3">{sec.items.length}</span>
@@ -222,6 +222,7 @@ function BookmarkRow({
   const [panel, setPanel] = useState<Panel>(null)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
+  const nameRef = useRef<HTMLButtonElement>(null)
 
   const dayIndex = item.day_id != null ? days.find((d) => d.id === item.day_id)?.day_index : undefined
   const scheduled = dayIndex != null
@@ -255,10 +256,14 @@ function BookmarkRow({
   return (
     <div className="rounded-lg bg-surface p-[10px] shadow-1">
       <div className="flex items-center gap-[11px]">
-        {/* 縮圖只給滑鼠／觸控點；鍵盤與報讀走旁邊的名稱鈕，免得同一個入口出現兩次（沒照片時還是空名按鈕） */}
+        {/* 縮圖只給滑鼠／觸控點；鍵盤與報讀走旁邊的名稱鈕，免得同一個入口出現兩次（沒照片時還是空名按鈕）。
+            點下時焦點會落在縮圖上，詳情關閉後會還給這顆無名按鈕——先把焦點交給名稱鈕再開，返回點就一致 */}
         <button
           type="button"
-          onClick={() => onOpenDetail(item)}
+          onClick={() => {
+            nameRef.current?.focus({ preventScroll: true })
+            onOpenDetail(item)
+          }}
           tabIndex={-1}
           aria-hidden="true"
           className="flex-none active:opacity-80"
@@ -272,6 +277,7 @@ function BookmarkRow({
         </button>
         <div className="min-w-0 flex-1">
           <button
+            ref={nameRef}
             type="button"
             onClick={() => onOpenDetail(item)}
             className="block w-full truncate text-left text-[15px] font-extrabold active:opacity-80"
@@ -315,7 +321,7 @@ function BookmarkRow({
           title={bookmarkRemoveLabel(item, days)}
           className="flex h-10 w-10 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
         >
-          <Icon name={scheduled ? 'heart' : 'trash'} size={17} fill={scheduled} />
+          <Icon name={scheduled ? 'bookmark' : 'trash'} size={17} fill={scheduled} />
         </button>
       </div>
 
@@ -326,7 +332,7 @@ function BookmarkRow({
           onClick={() => setPanel((p) => (p === 'tag' ? null : 'tag'))}
           className="flex items-center gap-1 rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95 disabled:opacity-60"
         >
-          <Icon name="bookmark" size={14} /> 分組
+          <Icon name="tag" size={14} /> 分組
         </button>
         <button
           type="button"

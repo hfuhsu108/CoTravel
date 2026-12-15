@@ -6,6 +6,9 @@ import { useSyncExternalStore } from 'react'
 // 存檔成功且內容與草稿相同才清除——連續改兩次時，舊請求不會把較新的草稿清掉。
 const PREFIX = 'cotravel:draft:'
 const inFlight = new Map<string, number>() // key → 進行中的請求數
+// 草稿還在時最後一筆確認寫入成功的值。輸入框每打一字就更新草稿，前一筆成功時草稿已是新字而不會清，
+// 元件若只在「無草稿」時同步已存值，就會一直拿最初的值比對——改回原值時誤判沒改而漏送。
+const confirmed = new Map<string, string>()
 const listeners = new Set<() => void>()
 let version = 0
 
@@ -32,7 +35,13 @@ export function setDraft(key: string, value: string) {
   emit()
 }
 
+export function getConfirmed(key: string): string | null {
+  return confirmed.get(key) ?? null
+}
+
 export function clearDraft(key: string) {
+  // 草稿清掉後畫面改回以伺服器資料為準；確認值留著會在對方改動後變成過時的比對基準
+  confirmed.delete(key)
   try {
     localStorage.removeItem(PREFIX + key)
   } catch (e) {
@@ -64,6 +73,7 @@ async function pump(key: string) {
       await job.write()
       // 還有更新的值在排隊就不清：草稿要留到最後一筆確認成功
       if (!q.next && getDraft(key) === job.value) clearDraft(key)
+      else confirmed.set(key, job.value)
       job.resolve()
     } catch (e) {
       job.reject(e)

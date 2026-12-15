@@ -70,7 +70,8 @@ export const LIST_COLORS = [
   '#e8607a',
   '#8a8a8a',
 ]
-export const DEFAULT_LIST_ICON: IconName = 'heart'
+// 預設比照 Google 地圖「儲存」的書籤形；heart 仍留在 LIST_ICONS，既有分組選了 heart 的照舊顯示
+export const DEFAULT_LIST_ICON: IconName = 'bookmark'
 export const DEFAULT_LIST_COLOR = '#f08fb0'
 
 // icon 字串可能來自 DB 的舊值/未知值 → 收斂回合法 IconName，否則回退預設

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 
 // 表單送出前用：只接受已正規化的 'HH:MM'（時 0–23、分 0–59）
 export function isTime24(v: string): boolean {
@@ -67,6 +67,11 @@ export default function Time24Field({
   ariaLabel,
 }: Time24FieldProps) {
   const [invalid, setInvalid] = useState(false)
+  // 外層回填合法值（重試、改回已存）不會經過 onChange/onBlur，要在值本身變合法時重新判定，
+  // 否則紅框與「尚未儲存」會殘留到重開。打字中的半成品（如 '1'）不是正規值，不受影響。
+  useEffect(() => {
+    if (invalid && normalize(value) === value) setInvalid(false)
+  }, [value, invalid])
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
     setInvalid(false)
     onChange(formatTyping(e.target.value))

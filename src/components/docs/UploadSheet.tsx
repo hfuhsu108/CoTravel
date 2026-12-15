@@ -100,7 +100,7 @@ export default function UploadSheet({
         {/* 模式切換：上傳檔案 / 寫備忘錄 */}
         <div className="mb-4 flex gap-2 rounded-[14px] bg-surface-2 p-1">
           <ModeTab active={mode === 'file'} icon="upload" label="上傳檔案" onClick={() => setMode('file')} />
-          <ModeTab active={mode === 'note'} icon="edit" label="寫備忘錄" onClick={() => setMode('note')} />
+          <ModeTab active={mode === 'note'} icon="note" label="寫備忘錄" onClick={() => setMode('note')} />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -219,7 +219,7 @@ function ModeTab({
   onClick,
 }: {
   active: boolean
-  icon: 'upload' | 'edit'
+  icon: 'upload' | 'note'
   label: string
   onClick: () => void
 }) {

@@ -37,7 +37,7 @@ export default function InviteCodeCard({ code }: { code: string | null }) {
         onClick={copy}
         className="inline-flex items-center gap-[7px] rounded-full bg-line px-4 py-2 text-[13px] font-bold text-ink-2 active:scale-95"
       >
-        <Icon name={copied ? 'check' : 'link'} size={15} /> {copied ? '已複製' : '複製邀請碼'}
+        <Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? '已複製' : '複製邀請碼'}
       </button>
     </div>
   )

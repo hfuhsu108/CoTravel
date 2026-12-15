@@ -89,8 +89,21 @@ import {
   faThumbtack,
   faBoxArchive,
   faBoxOpen,
+  faTag,
+  faCalendarXmark,
+  faLocationCrosshairs,
+  faDiamondTurnRight,
+  faRoute,
+  faCircleDown,
+  faGripVertical,
+  faBullseye,
+  faFolder,
+  faFolderOpen,
+  faNoteSticky,
+  faClockRotateLeft,
 } from '@fortawesome/free-solid-svg-icons'
 import {
+  faBookmark as faBookmarkReg,
   faHeart as faHeartReg,
   faStar as faStarReg,
   faSquare as faSquareReg,
@@ -101,7 +114,8 @@ import { faGoogle } from '@fortawesome/free-brands-svg-icons'
 // 改用 bundle 進來的 FA CSS（而非 FA 執行期注入 <style>），避免首屏圖示瞬間放大再縮回的閃爍。
 config.autoAddCss = false
 
-// name → solid（預設）＋ regular（僅 heart/star：fill=false 時用空心線稿，fill 時實心強調）。
+// name → solid（預設）＋ regular（僅 heart/star/bookmark：fill=false 時用空心線稿，fill 時實心強調）。
+// bookmark 比照 Google 地圖「儲存」：未存＝空心、已存＝實心。
 // key 是資料契約：bookmark_lists.icon 存的就是這些字串（見 src/lib/bookmarkLists.ts 的
 // LIST_ICONS），故所有 key 不可更名或刪除；新增則安全。
 type IconEntry = { solid: IconDefinition; regular?: IconDefinition }
@@ -145,7 +159,7 @@ const ICONS = {
   id: { solid: faIdCard },
   ticket: { solid: faTicket },
   heart: { solid: faHeart, regular: faHeartReg },
-  bookmark: { solid: faBookmark },
+  bookmark: { solid: faBookmark, regular: faBookmarkReg },
   edit: { solid: faPenToSquare },
   trash: { solid: faTrashCan },
   more: { solid: faEllipsisVertical },
@@ -199,6 +213,20 @@ const ICONS = {
   pinned: { solid: faThumbtack },
   archive: { solid: faBoxArchive },
   unarchive: { solid: faBoxOpen },
+  // 書籤分組：分組實作上就是 items.tags，比照 Notion 多選標籤用 tag；bookmark 留給書籤本體
+  tag: { solid: faTag },
+  // 2026-12 圖示語意整理：一個概念一個圖，優先比照 Google 地圖、其次 Notion
+  unschedule: { solid: faCalendarXmark }, // 移出這天
+  locate: { solid: faLocationCrosshairs }, // 我的位置（Google 地圖定位鈕）
+  directions: { solid: faDiamondTurnRight }, // 導航（Google 地圖「路線」鈕）
+  route: { solid: faRoute }, // 路線顯示、交通、自訂交通
+  saved: { solid: faCircleDown }, // 已下載到這台／下載供離線使用
+  grip: { solid: faGripVertical }, // 拖曳握把（Notion ⋮⋮）
+  area: { solid: faBullseye }, // 區域（圈範圍）
+  folder: { solid: faFolder }, // 文件分類「其他」
+  folderOpen: { solid: faFolderOpen }, // 變更文件分類
+  note: { solid: faNoteSticky }, // 備忘錄（與「編輯」動作分開）
+  history: { solid: faClockRotateLeft }, // 過往旅程
 } satisfies Record<string, IconEntry>
 
 export type IconName = keyof typeof ICONS

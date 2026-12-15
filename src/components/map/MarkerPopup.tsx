@@ -139,7 +139,7 @@ export default function MarkerPopup({
                   }
                   className="flex items-center gap-1 rounded-[12px] bg-surface-2 px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95"
                 >
-                  <Icon name="nav" size={14} /> Google 地圖
+                  <Icon name="directions" size={14} /> Google 地圖
                 </button>
               )}
             </div>
