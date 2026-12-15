@@ -147,6 +147,8 @@ export default function DocLinkSheet({
                     type="button"
                     disabled={busyId === d.id}
                     onClick={() => void toggle(d.id)}
+                    role="checkbox"
+                    aria-checked={on}
                     className="flex items-center gap-[11px] rounded-lg bg-surface p-[10px] text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
                   >
                     <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-primary-soft text-primary-deep">

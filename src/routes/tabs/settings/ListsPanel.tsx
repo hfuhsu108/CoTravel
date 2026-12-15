@@ -16,6 +16,7 @@ import {
   setListStyle,
 } from '../../../lib/bookmarkLists'
 import { errMessage } from '../../../lib/errMessage'
+import { useUnsavedGuard } from '../../../lib/unsavedGuard'
 import type { BookmarkList } from '../../../lib/types'
 import Icon, { type IconName } from '../../../components/Icon'
 
@@ -34,6 +35,17 @@ export default function ListsPanel() {
   const [draftName, setDraftName] = useState('')
   const [draftIcon, setDraftIcon] = useState<IconName>(DEFAULT_LIST_ICON)
   const [draftColor, setDraftColor] = useState<string>(DEFAULT_LIST_COLOR)
+  // 名稱、圖示、顏色任一項與原值不同就算未存：返回設定、切分頁前與旅程設定共用同一個詢問
+  const editingList = editor && editor !== 'add' ? lists.find((l) => l.id === editor) : null
+  const editorDirty =
+    !busy &&
+    (editor === 'add'
+      ? draftName.trim() !== '' || draftIcon !== DEFAULT_LIST_ICON || draftColor !== DEFAULT_LIST_COLOR
+      : !!editingList &&
+        (draftName !== editingList.name ||
+          draftIcon !== safeListIcon(editingList.icon) ||
+          draftColor !== (editingList.color || DEFAULT_LIST_COLOR)))
+  useUnsavedGuard(editorDirty)
 
   const reload = useCallback(async () => {
     try {

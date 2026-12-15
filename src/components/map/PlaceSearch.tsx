@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import Icon from '../Icon'
 import { errMessage } from '../../lib/errMessage'
+import { useOverlayKeys } from '../../lib/useOverlayKeys'
 
 // 搜尋選到的地點（只取要持久化的欄位；rating/地址/營業時間於詳情頁用 place_id 即時抓）
 export interface PickedPlace {
@@ -38,20 +39,7 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
   // 自己處理 Esc、只關自己：疊在航班/住宿表單上時，Esc 不可連帶關掉底下的表單。
   // 根節點標 data-sheet-dialog，Sheet 判斷「最上層」時就會讓給這一層。
   const rootRef = useRef<HTMLDivElement>(null)
-  const closeRef = useRef(onClose)
-  closeRef.current = onClose
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return
-      const dialogs = document.querySelectorAll('[data-sheet-dialog]')
-      if (dialogs[dialogs.length - 1] !== rootRef.current) return
-      // Sheet 掛在 window；在 document 就攔下，避免底下表單也收到這次 Esc
-      e.stopPropagation()
-      closeRef.current()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  useOverlayKeys(rootRef, onClose)
 
   // debounce 查詢
   useEffect(() => {
@@ -126,8 +114,10 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
       ref={rootRef}
       data-sheet-dialog
       role="dialog"
+      aria-modal="true"
       aria-label={title}
-      className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideup"
+      tabIndex={-1}
+      className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideup"
     >
       <div
         className="flex items-center gap-2 px-4 pb-2"

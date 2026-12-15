@@ -35,7 +35,8 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
             disabled={busy}
             onClick={() => removeTag(t)}
             aria-label={`從書籤移除 ${t}`}
-            className="flex items-center text-ink-3 active:scale-90 disabled:opacity-50"
+            // -m-2 p-2：放大可點範圍、外觀位置不變
+            className="-m-2 flex items-center p-2 text-ink-3 active:scale-90 disabled:opacity-50"
           >
             <Icon name="x" size={13} />
           </button>

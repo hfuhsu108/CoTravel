@@ -13,6 +13,11 @@ export function formatDayLabel(dateStr: string): string {
   return `${m}/${d} ${wd}`
 }
 
+// 選日按鈕統一用「7/13 日 · Day 2」：只寫 Day N 時，使用者得自己換算是星期幾
+export function formatDayChoice(day: { date: string; day_index: number }): string {
+  return `${formatDayLabel(day.date)} · Day ${day.day_index}`
+}
+
 // timestamptz ISO 字串 → 相對時間（通知清單用）。超過 7 天直接顯示日期，避免「53 天前」這種沒資訊量的字
 export function formatRelative(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime()

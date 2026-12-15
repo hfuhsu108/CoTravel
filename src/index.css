@@ -9,12 +9,14 @@
   --primary: #7a6cf0;
   --pink: #f08fb0;
 
-  --primary-deep: color-mix(in srgb, var(--primary) 80%, #1e1340);
+  /* 80% 時 ≈#685acd，對 primary-soft 僅 4.48:1、對清單彩色卡底 4.09；70% ≈#5e51bb → 5.22／最低 4.71 */
+  --primary-deep: color-mix(in srgb, var(--primary) 70%, #1e1340);
   /* 實心按鈕/選取態（Tailwind 的 bg-primary、text-primary）：白字對比 ≥4.5 */
   --primary-solid: color-mix(in srgb, var(--primary) 85%, #1e1340);
   --primary-soft: color-mix(in srgb, var(--primary) 15%, #fff);
   --primary-softer: color-mix(in srgb, var(--primary) 7%, #fff);
-  --pink-deep: color-mix(in srgb, var(--pink) 76%, #3a1426);
+  /* 76% 時 ≈#c4718f，對 pink-soft 僅 3.00:1；50% ≈#95526b → 4.95:1 */
+  --pink-deep: color-mix(in srgb, var(--pink) 50%, #3a1426);
   --pink-soft: color-mix(in srgb, var(--pink) 18%, #fff);
 
   --bg: color-mix(in srgb, var(--primary) 6%, #fbfafd);
@@ -31,6 +33,8 @@
 
   --ok: #3bb98f;
   --ok-soft: #e3f6ee;
+  /* 成功/可用狀態的文字：原寫死 #1f8f6a 對 ok-soft 僅 3.60:1；此色 5.68:1 */
+  --ok-ink: #126c51;
   --warn: #f0a04b;
   --warn-soft: #fdf0e0;
   /* 警告文字：對 --warn-soft 4.95:1（原寫死的 #b9762a 只有 3.29:1） */

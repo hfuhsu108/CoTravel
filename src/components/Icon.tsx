@@ -17,6 +17,8 @@ import {
   faPersonWalking,
   faTrainSubway,
   faCar,
+  faBus,
+  faRightFromBracket,
   faMagnifyingGlass,
   faListUl,
   faLayerGroup,
@@ -88,7 +90,11 @@ import {
   faBoxArchive,
   faBoxOpen,
 } from '@fortawesome/free-solid-svg-icons'
-import { faHeart as faHeartReg, faStar as faStarReg } from '@fortawesome/free-regular-svg-icons'
+import {
+  faHeart as faHeartReg,
+  faStar as faStarReg,
+  faSquare as faSquareReg,
+} from '@fortawesome/free-regular-svg-icons'
 import { faGoogle } from '@fortawesome/free-brands-svg-icons'
 
 // 全域唯一圖示來源＝Font Awesome 6（免費版）。先前手繪 SVG 易畫歪、粗細不一，改用 FA 求一致。
@@ -121,6 +127,9 @@ const ICONS = {
   walk: { solid: faPersonWalking },
   train: { solid: faTrainSubway },
   car: { solid: faCar },
+  bus: { solid: faBus },
+  leave: { solid: faRightFromBracket },
+  uncheck: { solid: faSquareReg }, // 取消全選用空框：實心勾號看起來像「全部勾選」
   search: { solid: faMagnifyingGlass },
   list: { solid: faListUl },
   layers: { solid: faLayerGroup },

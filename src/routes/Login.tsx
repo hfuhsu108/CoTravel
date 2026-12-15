@@ -134,7 +134,7 @@ export default function Login() {
                 onClick={() => go('pair')}
               >
                 <Icon name="sparkle" size={22} />
-                <span className="text-sm">建立配對</span>
+                <span className="text-sm">建立旅程，邀請旅伴</span>
               </button>
               <button
                 type="button"
@@ -174,7 +174,7 @@ export default function Login() {
                 className={inputClassName}
               />
             </Field>
-            {info && <p className="mb-2 text-[13px] text-ok">{info}</p>}
+            {info && <p className="mb-2 text-[13px] text-ok-ink">{info}</p>}
             {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             <Button type="submit" variant="primary" block disabled={busy}>
               {authMode === 'signin' ? '登入' : '註冊並登入'}
@@ -198,9 +198,9 @@ export default function Login() {
 
         {mode === 'pair' && (
           <div className="animate-fadeup rounded-lg bg-surface p-[22px] shadow-2">
-            <div className={`${eyebrow} mb-[10px]`}>建立配對</div>
+            <div className={`${eyebrow} mb-[10px]`}>建立旅程，邀請旅伴</div>
             <p className="mb-4 text-sm leading-[1.5] text-ink-2">
-              登入後建立你們的第一趟旅程，系統會給你一組邀請碼；把它分享給另一半，對方輸入就能一起編行程。
+              登入後建立你們的第一趟旅程，系統會給你一組邀請碼；把它分享給旅伴，對方輸入就能一起編行程。
             </p>
             {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
             <Button variant="primary" block disabled={busy} onClick={handleGoogle}>
@@ -229,7 +229,7 @@ export default function Login() {
         {mode === 'join' && (
           <div className="animate-fadeup rounded-lg bg-surface p-[22px] shadow-2">
             <div className={`${eyebrow} mb-[10px]`}>輸入邀請碼</div>
-            <Field label="另一半給你的 6 碼邀請碼">
+            <Field label="旅伴給你的 6 碼邀請碼">
               <input
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
@@ -257,7 +257,7 @@ export default function Login() {
         {mode === null && err && <p className="mt-3 text-center text-[13px] text-danger-ink">{err}</p>}
 
         <div className="min-h-[30px] flex-1" />
-        <p className="my-4 mb-[30px] text-center text-xs text-ink-4">登入即表示同意服務條款與隱私權政策</p>
+        <p className="my-4 mb-[30px] text-center text-xs text-ink-3">登入即表示同意服務條款與隱私權政策</p>
       </div>
     </div>
   )

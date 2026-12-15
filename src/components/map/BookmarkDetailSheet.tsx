@@ -12,6 +12,9 @@ import DocLinkSheet from '../docs/DocLinkSheet'
 import { DetailHead, InfoRow, Eyebrow } from './detail/parts'
 import TagEditor from './detail/TagEditor'
 import PlacePhoto from './PlacePhoto'
+import { useOverlayKeys } from '../../lib/useOverlayKeys'
+import { formatDayChoice } from '../../lib/date'
+import { bookmarkRemoveLabel, confirmBookmarkRemoval, scheduledDayText } from '../../lib/bookmarkRemoval'
 
 interface BookmarkDetailSheetProps {
   item: Item
@@ -22,11 +25,13 @@ interface BookmarkDetailSheetProps {
   onUpdate: (patch: ItemPatch) => Promise<void>
   onScheduleToDay: (dayId: string) => Promise<void>
   onRemove: () => Promise<void>
+  viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
 }
 
 export default function BookmarkDetailSheet({
   item,
   days,
+  viewingDayId,
   members,
   meId,
   onClose,
@@ -100,12 +105,24 @@ export default function BookmarkDetailSheet({
     openExternal(googleMapsPlaceUrl(item.lat, item.lng, item.google_place_id))
   }
 
+  const rootRef = useRef<HTMLDivElement>(null)
+  useOverlayKeys(rootRef, onClose)
+
   const dayIndex =
     item.day_id != null ? days.find((d) => d.id === item.day_id)?.day_index : undefined
   const scheduled = dayIndex != null
 
   return (
-    <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
+    // 疊在書籤列表（Sheet）之上：標成最上層視窗，鍵盤才不會落到背後的列表
+    <div
+      ref={rootRef}
+      data-sheet-dialog
+      role="dialog"
+      aria-modal="true"
+      aria-label={`書籤詳情：${displayName(item)}`}
+      tabIndex={-1}
+      className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft"
+    >
       <div className="relative flex-none">
         <PlacePhoto
           item={item}
@@ -285,19 +302,27 @@ export default function BookmarkDetailSheet({
             type="button"
             disabled={busy}
             onClick={() => {
-              if (window.confirm(`確定要移除「${displayName(item)}」的書籤嗎？`)) {
-                setBusy(true)
-                onRemove()
-                  .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
-                  .finally(() => setBusy(false))
-              }
+              // 與書籤列表同一套規則（lib/bookmarkRemoval）：已排入只取消收藏不詢問，未排入整筆刪除先確認
+              if (!confirmBookmarkRemoval(item, days)) return
+              setBusy(true)
+              onRemove()
+                .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
+                .finally(() => setBusy(false))
             }}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
-            style={{ background: 'var(--pink-soft)' }}
+            // 取消收藏可逆、不用危險色；刪除地點才用紅字
+            className={`flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold active:scale-[0.98] disabled:opacity-50 ${
+              scheduled ? 'bg-line text-ink-2' : 'bg-pink-soft text-danger-ink'
+            }`}
           >
-            <Icon name="trash" size={16} /> 移除書籤
+            <Icon name={scheduled ? 'heart' : 'trash'} size={16} fill={scheduled} />{' '}
+            {bookmarkRemoveLabel(item, days)}
           </button>
         </div>
+        {scheduled && (
+          <p className="mt-2 text-center text-[12.5px] text-ink-3">
+            取消收藏後，仍保留在 {scheduledDayText(item, days)} 的行程
+          </p>
+        )}
 
         {dayPickerOpen && (
           <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3">
@@ -322,9 +347,11 @@ export default function BookmarkDetailSheet({
                         setBusy(false)
                       }
                     }}
-                    className="num rounded-full bg-white px-3 py-[6px] text-[13px] font-bold text-primary-deep shadow-1 active:scale-95 disabled:opacity-50"
+                    className={`num rounded-full bg-white px-3 py-[6px] text-[13px] font-bold text-primary-deep shadow-1 active:scale-95 disabled:opacity-50 ${
+                      d.id === viewingDayId ? 'ring-2 ring-primary' : ''
+                    }`}
                   >
-                    Day {d.day_index}
+                    {formatDayChoice(d)}
                   </button>
                 ))}
               </div>

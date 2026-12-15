@@ -15,6 +15,7 @@ interface AreaDetailProps {
   onManageDocs: () => void
   onUpdate: (patch: ItemPatch) => Promise<void>
   onRemove: () => Promise<void>
+  onUnschedule: () => Promise<void>
   onMoveDay: (dayId: string) => Promise<void>
   onToggleCandidate: (c: AreaCandidate) => Promise<void>
   onRemoveCandidate: (id: string) => Promise<void>
@@ -29,6 +30,7 @@ export default function AreaDetail({
   onManageDocs,
   onUpdate,
   onRemove,
+  onUnschedule,
   onMoveDay,
   onToggleCandidate,
   onRemoveCandidate,
@@ -82,7 +84,7 @@ export default function AreaDetail({
 
       <div className="mb-[10px] flex items-center justify-between">
         <Eyebrow>候選店家（{candidates.length}）</Eyebrow>
-        <span className="text-[12.5px] font-bold text-ink-3">勾選＝今天就去這間</span>
+        <span className="text-[12.5px] font-bold text-ink-3">勾選＝這天要去這間</span>
       </div>
 
       <div className="flex flex-col gap-[9px]">
@@ -100,7 +102,7 @@ export default function AreaDetail({
               type="button"
               disabled={busy}
               onClick={() => void run(() => onToggleCandidate(c))}
-              aria-label={c.chosen ? '取消選定' : '選定今天就去'}
+              aria-label={c.chosen ? '取消選定' : '選定這天要去'}
               className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[9px] border-2 transition-colors disabled:opacity-60"
               style={{
                 background: c.chosen ? 'var(--primary)' : 'var(--surface)',
@@ -116,11 +118,14 @@ export default function AreaDetail({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => onRemoveCandidate(c.id))}
-              aria-label="移除候選"
-              className="flex h-7 w-7 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-60"
+              onClick={() => {
+                if (window.confirm(`移除候選「${c.name}」？這間店會從這個區域刪除。`))
+                  void run(() => onRemoveCandidate(c.id))
+              }}
+              aria-label={`移除候選「${c.name}」`}
+              className="flex h-9 w-9 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-60"
             >
-              <Icon name="x" size={16} />
+              <Icon name="trash" size={15} />
             </button>
           </div>
         ))}
@@ -164,7 +169,10 @@ export default function AreaDetail({
         itemName={item.name}
         days={days}
         currentDayId={item.day_id}
+        bookmarked={item.is_bookmarked}
+        candidateCount={candidates.length}
         onMoveDay={onMoveDay}
+        onUnschedule={onUnschedule}
         onRemove={onRemove}
       />
     </>

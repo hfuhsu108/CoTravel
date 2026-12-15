@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { listActivity } from '../lib/activity'
 import { formatRelative } from '../lib/date'
 import { errMessage } from '../lib/errMessage'
@@ -12,6 +12,7 @@ interface NotificationsSheetProps {
   members: TripMemberWithProfile[]
   meId: string
   onClose: () => void
+  onLoaded: () => void // 內容真的拿到才清未讀：讀取失敗就清掉紅點，對方的改動等於沒被看到
 }
 
 // 鈴鐺點開的「最近改動」清單：activity_log 最近 20 筆（兩人的都列，自己的也算紀錄）
@@ -20,16 +21,21 @@ export default function NotificationsSheet({
   members,
   meId,
   onClose,
+  onLoaded,
 }: NotificationsSheetProps) {
   const [entries, setEntries] = useState<ActivityEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const onLoadedRef = useRef(onLoaded)
+  onLoadedRef.current = onLoaded
 
   useEffect(() => {
     let active = true
     listActivity(tripId, 20)
       .then((rows) => {
-        if (active) setEntries(rows)
+        if (!active) return
+        setEntries(rows)
+        onLoadedRef.current()
       })
       .catch((e) => {
         if (active) setError(errMessage(e))
@@ -61,7 +67,7 @@ export default function NotificationsSheet({
           entries.map((entry, idx) => {
             const isPartner = entry.user_id !== meId
             const actor = members.find((m) => m.user_id === entry.user_id)
-            const name = isPartner ? (actor?.profile?.display_name ?? '夥伴') : '我'
+            const name = isPartner ? (actor?.profile?.display_name ?? '旅伴') : '我'
             return (
               <div
                 key={entry.id}

@@ -50,7 +50,7 @@ export default function JoinTripSheet({ onClose, onJoined }: JoinTripSheetProps)
         </button>
       </div>
       <div className="min-h-0 overflow-y-auto px-[22px] pb-[34px] pt-[18px]">
-        <Field label="另一半給你的 6 碼邀請碼">
+        <Field label="旅伴給你的 6 碼邀請碼">
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}

@@ -18,6 +18,7 @@ import Avatar from '../../components/Avatar'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
 import ChecklistCard from '../../components/checklists/ChecklistCard'
+import { getDraft } from '../../lib/drafts'
 
 // 清單分頁（Google Keep 式的共編便利貼）：兩欄瀑布流卡片、可上色、可釘選置頂、可封存。
 // 通知策略：新增/刪除/封存即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
@@ -391,7 +392,9 @@ function listLabel(list: Checklist): string {
 // 標題與內容都空白 → 視為使用者沒真的寫什麼
 function isBlank(list: Checklist, listItems: ChecklistItem[]): boolean {
   if (list.title.trim()) return false
-  return listItems.every((i) => !i.text.trim())
+  // 寫入失敗時資料層會退回空字，但本機草稿還有使用者打的字——不可當空殼刪掉
+  if (getDraft(`cl-title:${list.id}`)?.trim()) return false
+  return listItems.every((i) => !i.text.trim() && !getDraft(`cl-item:${i.id}`)?.trim())
 }
 
 function SectionLabel({ children, className = '' }: { children: string; className?: string }) {

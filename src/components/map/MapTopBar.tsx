@@ -67,7 +67,9 @@ export default function MapTopBar({
           </div>
           <button
             type="button"
-            aria-label="通知"
+            // 與面板標題同名；排程提醒是另一回事，不叫「通知」
+            aria-label={unread ? '最近改動（有未讀）' : '最近改動'}
+            title="最近改動"
             onClick={onBell}
             className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-ink-2 shadow-1 active:scale-95"
           >

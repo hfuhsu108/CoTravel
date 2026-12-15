@@ -169,7 +169,7 @@ export default function TripList() {
             </div>
             <h2 className="text-[21px] font-bold">還沒有任何旅程</h2>
             <p className="max-w-[250px] text-[15px] leading-[1.55] text-ink-2">
-              建立第一趟旅程，邀請另一半，一起在地圖上排出完美行程。
+              建立第一趟旅程，邀請旅伴，一起在地圖上排出完美行程。
             </p>
             {!offlineMode && (
               <>
@@ -242,7 +242,7 @@ export default function TripList() {
                 onClick={() => setSheet('join')}
                 className="mx-auto mt-7 block text-[13px] font-bold text-ink-3"
               >
-                有邀請碼？加入另一半的旅程
+                有邀請碼？加入旅伴的旅程
               </button>
             )}
           </>

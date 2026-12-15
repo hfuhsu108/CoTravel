@@ -6,6 +6,7 @@ import { deleteTrip, getTripWithMembers, leaveTrip } from '../../../lib/api'
 import { saveTripWithDaySync } from '../../../lib/tripDates'
 import { env } from '../../../lib/env'
 import { errMessage } from '../../../lib/errMessage'
+import { useUnsavedGuard } from '../../../lib/unsavedGuard'
 import type { TripWithMembers } from '../../../lib/types'
 import Field, { inputClassName } from '../../../components/ui/Field'
 import Button from '../../../components/ui/Button'
@@ -42,6 +43,15 @@ export default function TripSettingsPanel() {
   const hasMaps = !!env.googleMapsApiKey
   const isOwner = !!trip && trip.created_by === meId
   const dateWarning = start && end && end < start ? '結束日早於出發日，仍可儲存但請確認。' : null
+  // 與已存的旅程比對：切分頁或返回時，改了名稱或日期卻沒按儲存要先問
+  const dirty =
+    !!trip &&
+    !busy &&
+    (name !== trip.name ||
+      destination !== (trip.destination ?? '') ||
+      start !== (trip.start_date ?? '') ||
+      end !== (trip.end_date ?? ''))
+  useUnsavedGuard(dirty)
 
   useEffect(() => {
     let active = true
@@ -249,7 +259,7 @@ export default function TripSettingsPanel() {
 
       {/* 邀請碼 */}
       <div className="mb-2 mt-6">
-        <h2 className="mb-2 text-[15px] font-bold">邀請同伴</h2>
+        <h2 className="mb-2 text-[15px] font-bold">邀請旅伴</h2>
         <InviteCodeCard code={trip.invite_code} />
       </div>
 
@@ -257,13 +267,14 @@ export default function TripSettingsPanel() {
       <div className="mt-6 border-t border-line pt-4">
         {!danger ? (
           <Button variant="plain" block onClick={() => setDanger(true)} className="!text-danger-ink">
-            <Icon name={isOwner ? 'trash' : 'back'} size={18} /> {isOwner ? '刪除旅程' : '退出旅程'}
+            {/* 退出用離開門框，不跟「返回上一頁」同一個箭頭 */}
+            <Icon name={isOwner ? 'trash' : 'leave'} size={18} /> {isOwner ? '刪除旅程' : '退出旅程'}
           </Button>
         ) : (
           <div className="rounded-lg border border-line bg-[#fff5f6] p-4">
             <p className="mb-3 text-[13px] leading-[1.6] text-ink-2">
               {isOwner
-                ? '這會永久刪除整趟行程、地圖項目、交通、文件與清單，且無法復原。夥伴也將失去存取。'
+                ? '這會永久刪除整趟旅程的每日行程、地圖項目、交通、文件與清單，且無法復原。旅伴也將失去存取。'
                 : '退出後你將無法再存取這趟旅程，需要重新用邀請碼加入。'}
             </p>
             <div className="flex flex-col gap-2">
@@ -274,7 +285,7 @@ export default function TripSettingsPanel() {
                 onClick={isOwner ? handleDelete : handleLeave}
                 className="!bg-danger"
               >
-                <Icon name={isOwner ? 'trash' : 'back'} size={18} />
+                <Icon name={isOwner ? 'trash' : 'leave'} size={18} />
                 {busy ? '處理中…' : isOwner ? '確定刪除' : '確定退出'}
               </Button>
               <Button variant="plain" block disabled={busy} onClick={() => setDanger(false)}>

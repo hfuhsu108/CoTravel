@@ -91,7 +91,8 @@ function DayTab({
       }`}
     >
       <span className="num">Day {day.day_index}</span>
-      <span className="num text-[10.5px] font-semibold opacity-85">{formatDayLabel(day.date)}</span>
+      {/* 選取時是紫底白字，再降透明度只剩 4.07:1；未選取的 ink-2 本身已夠淡 */}
+      <span className="num text-[10.5px] font-semibold">{formatDayLabel(day.date)}</span>
     </button>
   )
 }

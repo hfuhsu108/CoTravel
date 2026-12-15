@@ -229,7 +229,7 @@ export default function DocActionsSheet({
             <div className="min-w-0">
               <div className="text-[15px] font-bold">檢視文件</div>
               <div className="text-[12.5px] text-ink-3">
-                {canView ? '在新分頁開啟' : '離線且未快取，無法檢視'}
+                {canView ? '在新分頁開啟' : '離線中，這台未下載，無法檢視'}
               </div>
             </div>
           </button>

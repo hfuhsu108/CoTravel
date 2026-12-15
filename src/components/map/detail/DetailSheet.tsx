@@ -24,6 +24,7 @@ interface DetailSheetProps {
   onClose: () => void
   onUpdate: (patch: ItemPatch) => Promise<void>
   onRemove: () => Promise<void>
+  onUnschedule: () => Promise<void>
   onDuplicate: () => Promise<void>
   onMoveDay: (dayId: string) => Promise<void>
   onToggleCandidate: (c: AreaCandidate) => Promise<void>
@@ -46,6 +47,7 @@ export default function DetailSheet({
   onClose,
   onUpdate,
   onRemove,
+  onUnschedule,
   onDuplicate,
   onMoveDay,
   onToggleCandidate,
@@ -151,6 +153,7 @@ export default function DetailSheet({
             onManageDocs={() => setManageOpen(true)}
             onUpdate={onUpdate}
             onRemove={onRemove}
+            onUnschedule={onUnschedule}
             onMoveDay={onMoveDay}
             onToggleCandidate={onToggleCandidate}
             onRemoveCandidate={onRemoveCandidate}
@@ -169,6 +172,7 @@ export default function DetailSheet({
             onManageDocs={() => setManageOpen(true)}
             onUpdate={onUpdate}
             onRemove={onRemove}
+            onUnschedule={onUnschedule}
             onDuplicate={onDuplicate}
             onMoveDay={onMoveDay}
           />

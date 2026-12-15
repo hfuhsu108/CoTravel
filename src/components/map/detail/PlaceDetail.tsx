@@ -7,11 +7,50 @@ import { formatDurationZh, tzForCoords, tzOffsetLabel, tzLabel } from '../../../
 import { formatMin, type EffTime } from '../../../lib/schedule'
 import Icon from '../../Icon'
 import Time24Field from '../../ui/Time24Field'
+import { clearDraft, getDraft, isSaving, saveWithDraft, useDraftsVersion } from '../../../lib/drafts'
 import LinkedDocs from '../../docs/LinkedDocs'
 import ReminderSection from '../../ReminderSection'
 import { DetailHead, InfoRow, Eyebrow } from './parts'
 import MoveRemoveActions from './MoveRemoveActions'
 import TagEditor from './TagEditor'
+
+type DraftField = 'scheduled_time' | 'stay_minutes' | 'departure_time' | 'notes'
+const TIME_FIELDS: DraftField[] = ['scheduled_time', 'stay_minutes', 'departure_time']
+const FIELD_LABEL: Record<DraftField, string> = {
+  scheduled_time: '抵達',
+  stay_minutes: '停留（分）',
+  departure_time: '離開',
+  notes: '備註',
+}
+
+// 自動儲存失敗的欄位提示：留在欄位旁（不像頁頂錯誤 4 秒就消失），並可重試或改回已存值
+function DraftNote({
+  text,
+  onRetry,
+  onDiscard,
+  retryLabel = '重試',
+}: {
+  text: string
+  onRetry: () => void
+  onDiscard: () => void
+  retryLabel?: string
+}) {
+  return (
+    <div role="alert" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-pink-soft px-3 py-2 text-[12.5px] font-bold text-danger-ink">
+      <span className="flex items-center gap-[6px]">
+        <Icon name="warn" size={13} className="flex-none text-danger" /> {text}
+      </span>
+      <span className="flex gap-3">
+        <button type="button" onClick={onRetry} className="underline underline-offset-2">
+          {retryLabel}
+        </button>
+        <button type="button" onClick={onDiscard} className="text-ink-2 underline underline-offset-2">
+          改回已存
+        </button>
+      </span>
+    </div>
+  )
+}
 
 interface PlaceDetailProps {
   item: Item
@@ -25,6 +64,7 @@ interface PlaceDetailProps {
   onManageDocs: () => void
   onUpdate: (patch: ItemPatch) => Promise<void>
   onRemove: () => Promise<void>
+  onUnschedule: () => Promise<void>
   onDuplicate: () => Promise<void>
   onMoveDay: (dayId: string) => Promise<void>
 }
@@ -41,6 +81,7 @@ export default function PlaceDetail({
   onManageDocs,
   onUpdate,
   onRemove,
+  onUnschedule,
   onDuplicate,
   onMoveDay,
 }: PlaceDetailProps) {
@@ -50,13 +91,73 @@ export default function PlaceDetail({
   const showTz = !!itemTz && !!tripTz && itemTz !== tripTz
 
   const live = useLivePlaceDetails(item.google_place_id, itemDate)
-  const [time, setTime] = useState(item.scheduled_time?.slice(0, 5) ?? '') // 抵達
-  const [stay, setStay] = useState(item.stay_minutes != null ? String(item.stay_minutes) : '')
-  const [departure, setDeparture] = useState(item.departure_time?.slice(0, 5) ?? '')
+
+  // 時間與備註的已存值（共編真實值）；輸入框若有本機草稿則先顯示草稿
+  const saved: Record<DraftField, string> = {
+    scheduled_time: item.scheduled_time?.slice(0, 5) ?? '',
+    stay_minutes: item.stay_minutes != null ? String(item.stay_minutes) : '',
+    departure_time: item.departure_time?.slice(0, 5) ?? '',
+    notes: item.notes ?? '',
+  }
+  const dk = (f: DraftField) => `item:${item.id}:${f}`
+  useDraftsVersion()
+  const [time, setTime] = useState(() => getDraft(dk('scheduled_time')) ?? saved.scheduled_time) // 抵達
+  const [stay, setStay] = useState(() => getDraft(dk('stay_minutes')) ?? saved.stay_minutes)
+  const [departure, setDeparture] = useState(() => getDraft(dk('departure_time')) ?? saved.departure_time)
   const [editingAlias, setEditingAlias] = useState(false) // 標題鉛筆行內編輯
   const [aliasDraft, setAliasDraft] = useState('')
-  const [notes, setNotes] = useState(item.notes ?? '')
+  const [notes, setNotes] = useState(() => getDraft(dk('notes')) ?? saved.notes)
   const [busy, setBusy] = useState(false)
+
+  // 草稿存在且不在傳送中＝這次寫入失敗（或上次離開前沒寫成），要讓使用者看得出來
+  const unsavedOf = (f: DraftField) => {
+    const d = getDraft(dk(f))
+    return d !== null && !isSaving(dk(f)) && d !== saved[f] ? d : null
+  }
+  const setters: Record<DraftField, (v: string) => void> = {
+    scheduled_time: setTime,
+    stay_minutes: setStay,
+    departure_time: setDeparture,
+    notes: setNotes,
+  }
+  const toPatch: Record<DraftField, (v: string) => ItemPatch> = {
+    scheduled_time: (v) => ({ scheduled_time: v || null }),
+    stay_minutes: (v) => {
+      const n = v.trim() ? Number.parseInt(v, 10) : null
+      return { stay_minutes: n != null && Number.isFinite(n) ? n : null }
+    },
+    departure_time: (v) => ({ departure_time: v || null }),
+    notes: (v) => ({ notes: v.trim() || null }),
+  }
+
+  async function saveField(f: DraftField, value: string) {
+    setBusy(true)
+    try {
+      await saveWithDraft(dk(f), value, () => onUpdate(toPatch[f](value)))
+    } catch {
+      // 錯誤浮層由 MapTab 顯示；草稿留在本機，欄位旁顯示「尚未儲存＋重試」
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // 與已存值比較（以寫入後的型別比，避免 '' 與 null、'05' 與 5 被當成有改）
+  function changed(f: DraftField, v: string): boolean {
+    const next = Object.values(toPatch[f](v))[0] ?? null
+    const prev = Object.values(toPatch[f](saved[f]))[0] ?? null
+    return next !== prev
+  }
+
+  function commitField(f: DraftField, v: string) {
+    // 改回已存值但前一筆還在送：仍要補送，否則伺服器最後留下的是那筆
+    if (changed(f, v) || isSaving(dk(f))) void saveField(f, v)
+    else if (getDraft(dk(f)) !== null) clearDraft(dk(f)) // 改回已存值＝不再有草稿
+  }
+
+  function discardField(f: DraftField) {
+    clearDraft(dk(f))
+    setters[f](saved[f])
+  }
 
   async function saveIfChanged(patch: ItemPatch) {
     setBusy(true)
@@ -72,8 +173,8 @@ export default function PlaceDetail({
   // 備註靠 onBlur 存檔，但切分頁/關閉造成 unmount 不觸發 blur → cleanup 補存未儲存的備註
   const notesFlushRef = useRef<() => void>(() => {})
   notesFlushRef.current = () => {
-    const next = notes.trim() || null
-    if (next !== (item.notes ?? null)) void onUpdate({ notes: next }).catch(() => {})
+    if (changed('notes', notes))
+      void saveWithDraft(dk('notes'), notes, () => onUpdate(toPatch.notes(notes))).catch(() => {})
   }
   useEffect(() => () => notesFlushRef.current(), [])
 
@@ -181,11 +282,7 @@ export default function PlaceDetail({
               value={time}
               disabled={busy}
               onChange={setTime}
-              onCommit={(v) => {
-                const next = v || null
-                if (next !== (item.scheduled_time?.slice(0, 5) ?? null))
-                  void saveIfChanged({ scheduled_time: next })
-              }}
+              onCommit={(v) => commitField('scheduled_time', v)}
               className={`${timeInputClass} w-[84px] text-center`}
               ariaLabel="抵達時間"
             />
@@ -198,11 +295,7 @@ export default function PlaceDetail({
               disabled={busy}
               placeholder="—"
               onChange={(e) => setStay(e.target.value.replace(/[^0-9]/g, ''))}
-              onBlur={() => {
-                const n = stay.trim() ? Number.parseInt(stay, 10) : null
-                const next = n != null && Number.isFinite(n) ? n : null
-                if (next !== (item.stay_minutes ?? null)) void saveIfChanged({ stay_minutes: next })
-              }}
+              onBlur={() => commitField('stay_minutes', stay)}
               className={`${timeInputClass} w-[76px]`}
             />
           </label>
@@ -212,11 +305,7 @@ export default function PlaceDetail({
               value={departure}
               disabled={busy}
               onChange={setDeparture}
-              onCommit={(v) => {
-                const next = v || null
-                if (next !== (item.departure_time?.slice(0, 5) ?? null))
-                  void saveIfChanged({ departure_time: next })
-              }}
+              onCommit={(v) => commitField('departure_time', v)}
               className={`${timeInputClass} w-[84px] text-center`}
               ariaLabel="離開時間"
             />
@@ -230,6 +319,26 @@ export default function PlaceDetail({
             </span>
           )}
         </div>
+
+        {TIME_FIELDS.map((f) => {
+          const d = unsavedOf(f)
+          return d === null ? null : (
+            <DraftNote
+              key={f}
+              text={`${FIELD_LABEL[f]} ${d || '（清空）'} 尚未儲存，上次儲存為 ${saved[f] || '未填'}`}
+              // 按鈕寫出要存的值；重試時欄位也換回這個值，免得欄位顯示另一個（甚至無效的）時間
+              retryLabel={`重試儲存 ${d || '（清空）'}`}
+              onRetry={() => {
+                setters[f](d)
+                void saveField(f, d)
+              }}
+              onDiscard={() => discardField(f)}
+            />
+          )
+        })}
+        {TIME_FIELDS.some((f) => unsavedOf(f) !== null) && (
+          <p className="mt-1 text-[12px] text-ink-3">下方推算與警示仍依上次儲存的時間計算。</p>
+        )}
 
         {derivedParts.length > 0 && (
           <p className="mt-2 text-[12px] text-ink-3">
@@ -274,14 +383,18 @@ export default function PlaceDetail({
           value={notes}
           disabled={busy}
           onChange={(e) => setNotes(e.target.value)}
-          onBlur={() => {
-            const next = notes.trim() || null
-            if (next !== (item.notes ?? null)) void saveIfChanged({ notes: next })
-          }}
+          onBlur={() => commitField('notes', notes)}
           placeholder="想記的事，例如：門票記得帶、早點到避開人潮"
           rows={3}
           className="mt-2 w-full resize-none rounded-lg border border-line bg-surface-2 px-[15px] py-[13px] text-[14.5px] leading-[1.55] text-ink-2 outline-none focus:border-primary focus:bg-white"
         />
+        {unsavedOf('notes') !== null && (
+          <DraftNote
+            text="備註尚未儲存，畫面上是你打的內容"
+            onRetry={() => void saveField('notes', notes)}
+            onDiscard={() => discardField('notes')}
+          />
+        )}
       </div>
 
       <LinkedDocs docs={linkedDocs} onManage={onManageDocs} />
@@ -331,7 +444,9 @@ export default function PlaceDetail({
         itemName={item.name}
         days={days}
         currentDayId={item.day_id}
+        bookmarked={item.is_bookmarked}
         onMoveDay={onMoveDay}
+        onUnschedule={onUnschedule}
         onRemove={onRemove}
       />
     </>

@@ -1,7 +1,7 @@
 import type { Transport } from '../../lib/types'
 import { formatMin } from '../../lib/schedule'
 import Icon from '../Icon'
-import { modeIcon, transportLabel } from './transitMeta'
+import { transportIcon, transportLabel } from './transitMeta'
 
 interface TransitRowProps {
   transport: Transport | null // null = 尚未設定這段交通
@@ -32,7 +32,7 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
       {configured ? (
         <>
           <span className="flex text-ink-2">
-            <Icon name={modeIcon(transport.mode)} size={18} />
+            <Icon name={transportIcon(transport)} size={18} />
           </span>
           <span className="text-[13px] font-semibold text-ink-2">{transportLabel(transport)}</span>
           {/* 航班：收合列直接顯示起飛時間，不必展開（功能 6） */}

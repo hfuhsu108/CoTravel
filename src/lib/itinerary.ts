@@ -300,6 +300,18 @@ export async function duplicateItem(source: Item): Promise<Item> {
 
 // 從書籤列表移除（功能 2）：已排入某天 → 只清收藏旗標（保留行程安排）；
 // 純書籤（未排入）→ 整筆刪除。回傳更新後的 item，或 null（已刪除）。
+// 移出當天、留在書籤：比照旅程縮短時的退回書籤（tripDates），不刪資料
+export async function unscheduleToBookmark(itemId: string): Promise<Item> {
+  const { data, error } = await supabase
+    .from('items')
+    .update({ day_id: null, status: 'bookmark', is_bookmarked: true })
+    .eq('id', itemId)
+    .select()
+    .single()
+  if (error) throw error
+  return data as Item
+}
+
 export async function removeFromBookmarks(item: Item): Promise<Item | null> {
   if (item.day_id != null) {
     return await updateItem(item.id, { is_bookmarked: false })

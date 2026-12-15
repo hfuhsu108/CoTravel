@@ -70,11 +70,16 @@ export default function ReminderSection({
   const [sheetOpen, setSheetOpen] = useState(false)
   const [busy, setBusy] = useState(false)
 
+  // 讀取中／失敗／成功分開：失敗時說「尚未設定提醒」會讓人以為提醒不見了而重設一份
+  const [loadState, setLoadState] = useState<'loading' | 'error' | 'ok'>('loading')
+  const [actionError, setActionError] = useState<string | null>(null)
   const refresh = useCallback(async () => {
     try {
       setReminders(await listRemindersByTarget(targetType, targetId))
+      setLoadState('ok')
     } catch (e) {
       console.warn('[ReminderSection] 載入提醒失敗', e)
+      setLoadState((s) => (s === 'ok' ? s : 'error')) // 已有資料時保留畫面，只在從未成功時報失敗
     }
   }, [targetType, targetId])
 
@@ -84,12 +89,14 @@ export default function ReminderSection({
 
   async function handleDelete(r: Reminder) {
     setBusy(true)
+    setActionError(null)
     try {
       await deleteReminder(r.id)
       logActivity(tripId, meId, 'reminder_remove', `移除了「${r.target_name}」的${templateInfo(r.template).label}`)
       void refresh()
     } catch (e) {
       console.warn('[ReminderSection] 刪除提醒失敗', e)
+      setActionError(`提醒沒有刪除：${errMessage(e)}`)
     } finally {
       setBusy(false)
     }
@@ -105,10 +112,34 @@ export default function ReminderSection({
     <div className="my-4">
       <Eyebrow>提醒</Eyebrow>
 
-      {pending.length === 0 && fired.length === 0 && (
-        <p className="mt-2 text-[13px] text-ink-3">
-          {hasBase ? '尚未設定提醒' : '設定造訪時間後才能新增提醒'}
+      {actionError && (
+        <p role="alert" className="mt-2 text-[12.5px] font-semibold text-danger-ink">
+          {actionError}
         </p>
+      )}
+
+      {loadState === 'error' ? (
+        <p className="mt-2 flex items-center gap-2 text-[13px] text-ink-2">
+          提醒讀取失敗（已設定的提醒沒有被刪除）
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="font-bold text-primary-deep underline underline-offset-2"
+          >
+            重試
+          </button>
+        </p>
+      ) : loadState === 'loading' ? (
+        <p className="mt-2 text-[13px] text-ink-3" role="status">
+          正在讀取提醒…
+        </p>
+      ) : (
+        pending.length === 0 &&
+        fired.length === 0 && (
+          <p className="mt-2 text-[13px] text-ink-3">
+            {hasBase ? '尚未設定提醒' : '設定造訪時間後才能新增提醒'}
+          </p>
+        )
       )}
 
       {pending.length > 0 && (
@@ -133,14 +164,22 @@ export default function ReminderSection({
                     <p className="mt-[2px] truncate text-[12px] text-ink-3">{r.message}</p>
                   )}
                 </div>
+                {/* 刪除資料用垃圾桶並說清楚哪個時刻不再通知（× 留給關閉與移除標籤） */}
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleDelete(r)}
-                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
-                  aria-label="刪除提醒"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `刪除「${info.label}」？\n${formatFireAt(r.fire_at, baseTz)} 將不再通知，兩人都會收不到。`,
+                      )
+                    )
+                      void handleDelete(r)
+                  }}
+                  className="flex h-9 w-9 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
+                  aria-label={`刪除提醒：${info.label} ${formatFireAt(r.fire_at, baseTz)}`}
                 >
-                  <Icon name="x" size={14} />
+                  <Icon name="trash" size={14} />
                 </button>
               </div>
             )
@@ -165,10 +204,10 @@ export default function ReminderSection({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleDelete(r)}
-                  className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
-                  aria-label="刪除已觸發提醒"
+                  className="flex h-8 w-8 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
+                  aria-label={`刪除已通知過的提醒：${info.label} ${formatFireAt(r.fire_at, baseTz)}`}
                 >
-                  <Icon name="x" size={12} />
+                  <Icon name="trash" size={12} />
                 </button>
               </div>
             )
@@ -257,6 +296,12 @@ function AddReminderSheet({
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // 整份表單與開啟時比較：只改了指定時刻也算有修改（選好的時間同樣是要保留的內容）
+  const formSnapshot = JSON.stringify([
+    template, mode, offsetMin, customOffset, customNum, customUnit, absDate, absTime, message.trim(),
+  ])
+  const [initialSnapshot] = useState(formSnapshot)
+  const formDirty = !saving && formSnapshot !== initialSnapshot
 
   // 選模板時自動切回「提前」模式並套用該模板預設偏移
   function handleTemplateChange(t: ReminderTemplate) {
@@ -330,7 +375,7 @@ function AddReminderSheet({
     'num rounded-md border border-line-strong bg-surface-2 px-2 py-[6px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white'
 
   return (
-    <Sheet onClose={onClose} stacked>
+    <Sheet onClose={onClose} stacked dirty={formDirty}>
       {/* flex + min-h-0：欄位多，小螢幕（尤其鍵盤彈出）時中段可捲、儲存鈕不被推出畫面 */}
       <div className="flex min-h-0 flex-col px-[22px] pb-[28px] pt-2">
         <h3 className="text-[17px] font-bold text-ink">新增提醒</h3>
@@ -343,6 +388,7 @@ function AddReminderSheet({
               key={t.id}
               type="button"
               onClick={() => handleTemplateChange(t.id)}
+              aria-pressed={template === t.id}
               className={`flex items-center gap-[6px] rounded-full px-[13px] py-[7px] text-[13px] font-semibold active:scale-95 ${
                 template === t.id
                   ? 'bg-primary text-white'
@@ -358,10 +404,20 @@ function AddReminderSheet({
         {/* 提醒時間：提前事件 / 指定時刻 */}
         <div className="mt-4">
           <div className="flex gap-1 rounded-lg bg-surface-2 p-1">
-            <button type="button" onClick={() => setMode('offset')} className={segClass(mode === 'offset')}>
+            <button
+              type="button"
+              onClick={() => setMode('offset')}
+              aria-pressed={mode === 'offset'}
+              className={segClass(mode === 'offset')}
+            >
               提前提醒
             </button>
-            <button type="button" onClick={() => setMode('absolute')} className={segClass(mode === 'absolute')}>
+            <button
+              type="button"
+              onClick={() => setMode('absolute')}
+              aria-pressed={mode === 'absolute'}
+              className={segClass(mode === 'absolute')}
+            >
               指定時刻
             </button>
           </div>
@@ -377,10 +433,12 @@ function AddReminderSheet({
                       setCustomOffset(false)
                       setOffsetMin(opt.minutes)
                     }}
+                    aria-pressed={!customOffset && offsetMin === opt.minutes}
+                    // 非選取用 ink-2：ink-3 對 bg-line 只有 4.04:1
                     className={`rounded-full px-[11px] py-[5px] text-[12.5px] font-semibold active:scale-95 ${
                       !customOffset && offsetMin === opt.minutes
                         ? 'bg-primary text-white'
-                        : 'bg-line text-ink-3'
+                        : 'bg-line text-ink-2'
                     }`}
                   >
                     {opt.label}
@@ -389,8 +447,9 @@ function AddReminderSheet({
                 <button
                   type="button"
                   onClick={() => setCustomOffset(true)}
+                  aria-pressed={customOffset}
                   className={`rounded-full px-[11px] py-[5px] text-[12.5px] font-semibold active:scale-95 ${
-                    customOffset ? 'bg-primary text-white' : 'bg-line text-ink-3'
+                    customOffset ? 'bg-primary text-white' : 'bg-line text-ink-2'
                   }`}
                 >
                   自訂

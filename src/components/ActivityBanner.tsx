@@ -17,7 +17,7 @@ export default function ActivityBanner() {
 
   if (!latest) return null
   const actor = members.find((m) => m.user_id === latest.user_id)
-  const name = actor?.profile?.display_name ?? '夥伴'
+  const name = actor?.profile?.display_name ?? '旅伴'
 
   return (
     <div

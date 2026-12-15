@@ -90,7 +90,8 @@ export default function TripCard({ trip, meId, big = false, onOpen, onMenu }: Tr
         {live ? (
           <span
             className="inline-flex items-center gap-[6px] rounded-full px-[11px] py-[5px] text-[12.5px] font-bold"
-            style={{ background: '#ffeef0', color: '#d6435f' }}
+            // 原 #d6435f 對此底僅 3.88:1
+            style={{ background: '#ffeef0', color: 'var(--danger-ink)' }}
           >
             <span className="inline-block h-[7px] w-[7px] rounded-full bg-current" />
             {badge}
@@ -111,7 +112,7 @@ export default function TripCard({ trip, meId, big = false, onOpen, onMenu }: Tr
           <button
             type="button"
             onClick={() => onMenu(trip)}
-            aria-label="行程選單"
+            aria-label={`${trip.name}的旅程選單`}
             className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-white/85 text-ink-2 shadow-1 active:scale-90"
           >
             <Icon name="more" size={18} fill />

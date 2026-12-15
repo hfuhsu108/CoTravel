@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useUnsavedGuard } from '../../lib/unsavedGuard'
 
 // 由下滑入的底部 sheet（scrim + 圓角頂 + 把手），對應 prototype 的 .scrim/.sheet/.grip。
@@ -11,6 +11,8 @@ interface SheetProps {
   stacked?: boolean
   // 表單已有輸入：點遮罩／Esc 先確認，避免誤觸就丟掉打好的字（空白表單照常一點就關）
   dirty?: boolean
+  // 沒有可見標題的 sheet 才需要傳；有 h2/h3 會自動拿來當名稱
+  label?: string
 }
 
 const FOCUSABLE =
@@ -27,8 +29,21 @@ export default function Sheet({
   className = '',
   stacked = false,
   dirty = false,
+  label,
 }: SheetProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
+  const headingId = useId()
+
+  // 讀屏進入視窗時要念出它是什麼：數十個 sheet 的標題寫法各異，由這裡找第一個標題綁上，
+  // 不必每個呼叫端各自傳 id。標題可能隨狀態換字（如建立完成），所以每次 render 後重綁。
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog || label) return
+    const h = dialog.querySelector<HTMLElement>('h1, h2, h3')
+    if (!h) return
+    if (!h.id) h.id = headingId
+    dialog.setAttribute('aria-labelledby', h.id)
+  })
   // 登記到全 App 未存清單：切分頁、返回、推播跳轉、套用更新時一併攔截
   useUnsavedGuard(dirty)
   const dirtyRef = useRef(dirty)
@@ -98,6 +113,7 @@ export default function Sheet({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-label={label}
         tabIndex={-1}
         data-sheet-dialog=""
         className={`absolute inset-x-0 bottom-0 flex max-h-[92%] flex-col rounded-t-[28px] bg-surface shadow-3 outline-none animate-slideup ${stacked ? 'z-[81]' : 'z-[71]'} ${className}`}

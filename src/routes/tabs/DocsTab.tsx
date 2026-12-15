@@ -28,9 +28,17 @@ import FlightCard from '../../components/docs/FlightCard'
 import FlightFormSheet from '../../components/docs/FlightFormSheet'
 import LodgingCard from '../../components/docs/LodgingCard'
 import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
-import { DOC_TABS } from '../../components/docs/docMeta'
+import { DOC_TABS, categoryLabel } from '../../components/docs/docMeta'
 
 // 畫面 4 文件匣：四分類上傳/瀏覽 + 離線快取（IndexedDB）。連結在行程/交通詳情頁管理（多對多）。
+function LoadingBox({ what }: { what: string }) {
+  return (
+    <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] text-ink-3" role="status">
+      正在讀取{what}…
+    </p>
+  )
+}
+
 function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
     <div className="flex items-center justify-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-4 text-[13px] leading-[1.5] text-ink-2">
@@ -82,6 +90,9 @@ export default function DocsTab() {
   // 航班/住宿各自讀取：失敗要能和「成功但零筆」分開，不可誤報「尚無」
   const [flightsError, setFlightsError] = useState(false)
   const [lodgingsError, setLodgingsError] = useState(false)
+  // 第一次查詢回來前不可說「尚無」：慢網路下會誘使使用者重複新增
+  const [flightsLoaded, setFlightsLoaded] = useState(false)
+  const [lodgingsLoaded, setLodgingsLoaded] = useState(false)
   const reloadFlightsRef = useRef<() => Promise<void>>(async () => {})
   const reloadLodgingsRef = useRef<() => Promise<void>>(async () => {})
 
@@ -231,6 +242,8 @@ export default function DocsTab() {
     } catch (e) {
       console.warn('[docs] 航班載入失敗', e)
       setFlightsError(true)
+    } finally {
+      setFlightsLoaded(true)
     }
   }, [tripId])
   reloadFlightsRef.current = reloadFlights
@@ -298,6 +311,8 @@ export default function DocsTab() {
     } catch (e) {
       console.warn('[docs] 住宿載入失敗', e)
       setLodgingsError(true)
+    } finally {
+      setLodgingsLoaded(true)
     }
   }, [tripId])
   reloadLodgingsRef.current = reloadLodgings
@@ -344,7 +359,42 @@ export default function DocsTab() {
     }
   }, [documents])
 
-  const byTab = useMemo(() => documents.filter((d) => d.category === tab), [documents, tab])
+  // 離線預覽要預告「斷網時真的看得到什麼」：讀本機持久保存的那份清單，而不是記憶體裡的線上清單
+  // （清單寫入失敗時兩者會不同）
+  const previewing = offlinePreview && online && snapshotAt === null
+  const [previewSnap, setPreviewSnap] = useState<{ documents: Document[] } | null>(null)
+  useEffect(() => {
+    if (!previewing) return
+    let active = true
+    getDocsSnapshot(tripId)
+      .then((s) => {
+        if (active) setPreviewSnap({ documents: s?.documents ?? [] })
+      })
+      .catch((e) => {
+        console.warn('[docs] 讀取離線清單失敗', e)
+        if (active) setPreviewSnap({ documents: [] })
+      })
+    listCachedPaths()
+      .then((p) => {
+        if (active) setCachedPaths(new Set(p))
+      })
+      .catch((e) => console.warn('[docs] 讀取本機快取清單失敗', e))
+    return () => {
+      active = false
+    }
+  }, [previewing, tripId, snapshotRetry])
+  const shownDocs = previewing ? (previewSnap?.documents ?? []) : documents
+  // 已下載到這台、但離線清單沒有它：斷網時沒有入口
+  const orphanCached = previewing
+    ? documents.filter(
+        (d) =>
+          d.kind === 'file' &&
+          cachedPaths.has(d.storage_path ?? '') &&
+          !shownDocs.some((s) => s.id === d.id),
+      )
+    : []
+
+  const byTab = useMemo(() => shownDocs.filter((d) => d.category === tab), [shownDocs, tab])
   const byTabFiles = byTab.filter((d) => d.kind === 'file')
   const cachedInTab = byTabFiles.filter((d) => cachedPaths.has(d.storage_path ?? '')).length
   // 離線：已快取的檔案與所有備忘錄（內文隨列載入）在前、未快取檔案灰階在後；線上：全部正常顯示
@@ -478,7 +528,7 @@ export default function DocsTab() {
       <div className="grid flex-none grid-cols-4 gap-[7px] px-4 pb-3">
         {DOC_TABS.map((t) => {
           const on = tab === t.k
-          const n = documents.filter((d) => d.category === t.k).length
+          const n = shownDocs.filter((d) => d.category === t.k).length
           return (
             <button
               key={t.k}
@@ -522,17 +572,24 @@ export default function DocsTab() {
         </div>
       )}
 
-      {snapshotFailed && !effectiveOffline && (
+      {/* 離線準備的問題只在這裡講一次、一顆重試：整趟旅程的數字，不跟目前分類的可用數混在同一句 */}
+      {((snapshotFailed && (!effectiveOffline || previewing)) || orphanCached.length > 0) && (
         <div className="flex-none px-4 pb-[10px]">
-          <div className="flex items-center gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
             <Icon name="warn" size={14} className="flex-none" />
-            <span className="flex-1">離線用的文件清單沒有更新成功，斷網時可能看不到最新的檔案。</span>
+            <span className="min-w-0 flex-1">
+              {orphanCached.length > 0
+                ? `這趟旅程有 ${orphanCached.length} 份檔案還不能離線開啟（${[
+                    ...new Set(orphanCached.map((d) => categoryLabel(d.category))),
+                  ].join('、')}）。`
+                : '離線用的文件清單沒有更新成功，斷網時可能看不到最新的檔案。'}
+            </span>
             <button
               type="button"
               onClick={() => setSnapshotRetry((n) => n + 1)}
-              className="flex-none font-bold underline underline-offset-2"
+              className="flex-none whitespace-nowrap font-bold underline underline-offset-2"
             >
-              重試
+              重試更新清單
             </button>
           </div>
         </div>
@@ -547,9 +604,12 @@ export default function DocsTab() {
                 ? '離線預覽：以下是這台裝置沒網路時能開的內容'
                 : '離線唯讀：只能開啟已下載到這台裝置的檔案'}
             </div>
-            {byTabFiles.length > 0 && (
+            {byTab.length > 0 && (
               <div className="font-semibold">
-                此分類本機已下載 {cachedInTab}／{byTabFiles.length} 份檔案；旅伴要在自己的手機另外下載
+                {/* 只回答「斷網能開幾份」；檔案與備忘錄分開數，分頁上的總數含備忘錄 */}
+                {categoryLabel(tab)}可離線開啟 {cachedInTab} 份檔案
+                {byTab.length > byTabFiles.length ? `、${byTab.length - byTabFiles.length} 則備忘錄` : ''}
+                ；旅伴要在自己的手機另外下載
               </div>
             )}
             {snapshotAt && (
@@ -593,10 +653,12 @@ export default function DocsTab() {
             {(effectiveOffline && (offlinePreview || flights.length === 0)) ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 離線時無法載入航班資訊。
-                {cachedInTab > 0 ? '下方可查看已下載的機票檔案。' : '這台裝置尚未下載任何機票檔案。'}
+                {cachedInTab > 0 ? '下方可查看已下載的機票檔案。' : '這台裝置沒有可離線開啟的機票檔案。'}
               </p>
             ) : flightsError ? (
               <LoadFailed what="航班" onRetry={() => void reloadFlights()} />
+            ) : !flightsLoaded ? (
+              <LoadingBox what="航班" />
             ) : flights.length === 0 ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 尚無航班。點「新增航班」輸入起訖機場與時間，系統會自動建立機場地點、換算時區與飛行時數。
@@ -648,10 +710,12 @@ export default function DocsTab() {
             {(effectiveOffline && (offlinePreview || lodgings.length === 0)) ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 離線時無法載入住宿資訊。
-                {cachedInTab > 0 ? '下方可查看已下載的訂房單。' : '這台裝置尚未下載任何訂房單。'}
+                {cachedInTab > 0 ? '下方可查看已下載的訂房單。' : '這台裝置沒有可離線開啟的訂房單。'}
               </p>
             ) : lodgingsError ? (
               <LoadFailed what="住宿" onRetry={() => void reloadLodgings()} />
+            ) : !lodgingsLoaded ? (
+              <LoadingBox what="住宿" />
             ) : lodgings.length === 0 ? (
               <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
                 尚無住宿。點「新增住宿」輸入飯店與入住/退房日期，系統會自動在對應日期的頭尾放入飯店。

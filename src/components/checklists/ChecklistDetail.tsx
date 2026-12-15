@@ -26,7 +26,14 @@ import { cardBackground } from '../../lib/cardColors'
 import { useDebouncedSave } from '../../lib/useDebouncedSave'
 import Icon, { type IconName } from '../Icon'
 import ColorPicker from './ColorPicker'
-import { useUnsavedGuard } from '../../lib/unsavedGuard'
+import {
+  clearDraft,
+  getDraft,
+  isSaving,
+  saveWithDraft,
+  setDraft as setDraftStore, // Row 內 setDraft 是輸入框 state，故取別名
+  useDraftsVersion,
+} from '../../lib/drafts'
 
 // 插入/合併後要把游標送到哪一列的哪個位置
 interface FocusReq {
@@ -81,43 +88,47 @@ export default function ChecklistDetail({
   const clearFocusReq = useCallback(() => setFocusReq(null), [])
 
   // ---- 標題：打字即存 ----
-  const [titleDraft, setTitleDraft] = useState(list.title)
+  // 草稿生命週期（lib/drafts）：打字當下就寫進本機草稿，寫入成功才清。
+  // 停手前、傳送中、失敗後切頁或返回都不會掉字——回到這份清單時草稿仍在，可重試或捨棄。
+  useDraftsVersion()
+  const titleKey = `cl-title:${list.id}`
+  const [titleDraft, setTitleDraft] = useState(() => getDraft(titleKey) ?? list.title)
   const titleFocused = useRef(false)
-  // 存檔失敗的標題：資料層退回舊值（列表不可顯示假成功），輸入框保留新字讓使用者重試
-  const [titleUnsaved, setTitleUnsaved] = useState<string | null>(null)
+  const titleUnsaved = (() => {
+    const d = getDraft(titleKey)
+    return d !== null && !isSaving(titleKey) && d.trim() !== list.title ? d : null
+  })()
   useEffect(() => {
-    if (!titleFocused.current && titleUnsaved === null) setTitleDraft(list.title)
-  }, [list.title, titleUnsaved])
+    if (!titleFocused.current && getDraft(titleKey) === null) setTitleDraft(list.title)
+  }, [list.title, titleKey])
+  // 伺服器確認過的標題：失敗時退回這個，而不是「上一次樂觀顯示」的值（那筆可能也沒存成）
+  const savedTitleRef = useRef(list.title)
+  if (!isSaving(titleKey) && getDraft(titleKey) === null) savedTitleRef.current = list.title
+  const titleSeq = useRef(0)
   function saveTitle(v: string) {
     const next = v.trim()
-    const prevTitle = list.title
-    if (next === prevTitle) {
-      setTitleUnsaved(null)
+    // 改回原值也要送：前一筆可能還在路上，不補送的話伺服器最後會留著那筆
+    if (next === list.title && !isSaving(titleKey)) {
+      clearDraft(titleKey)
       return
     }
+    const seq = ++titleSeq.current
     onListPatched({ title: next })
     onEdited()
-    renameChecklist(list.id, next)
-      .then(() => setTitleUnsaved(null))
+    saveWithDraft(titleKey, v, () => renameChecklist(list.id, next))
+      .then(() => {
+        if (titleSeq.current === seq) savedTitleRef.current = next
+      })
       .catch((e) => {
-        onListPatched({ title: prevTitle })
-        setTitleUnsaved(next)
+        // 後面已有較新的一筆就不退回，免得舊失敗把畫面蓋回原名；輸入框靠草稿保留新字
+        if (titleSeq.current === seq) onListPatched({ title: savedTitleRef.current })
         setError(errMessage(e))
       })
   }
   const titleSave = useDebouncedSave<string>(saveTitle)
 
-  // 存檔失敗的列：id → 使用者打的字。Row 優先顯示它，不讓 refetch 把字蓋回舊值。
-  const [unsaved, setUnsaved] = useState<Record<string, string>>({})
-  const unsavedCount = Object.keys(unsaved).length + (titleUnsaved !== null ? 1 : 0)
-  // 返回鍵自己會問；切分頁、瀏覽器返回、推播跳轉、套用更新交給全域攔截
-  useUnsavedGuard(unsavedCount > 0)
-
-  function handleBack() {
-    if (unsavedCount > 0 && !window.confirm(`有 ${unsavedCount} 處尚未儲存，離開後這些文字會遺失。確定離開？`))
-      return
-    onBack()
-  }
+  // 回應順序可能顛倒：只讓每列最後一次送出的結果改動畫面
+  const saveSeq = useRef(new Map<string, number>())
 
   // ---- 項目操作 ----
   async function handleToggle(item: ChecklistItem) {
@@ -133,26 +144,23 @@ export default function ChecklistDetail({
     }
   }
 
-  async function handleSaveText(item: ChecklistItem, text: string) {
-    const clearUnsaved = () =>
-      setUnsaved((u) => {
-        if (!(item.id in u)) return u
-        const rest = { ...u }
-        delete rest[item.id]
-        return rest
-      })
-    if (text === item.text) {
-      clearUnsaved()
+  async function handleSaveText(item: ChecklistItem, text: string, savedText: string) {
+    const key = itemDraftKey(item.id)
+    // 改回已存值時若前一筆還在送／排隊，仍要補送原值，否則伺服器最後留下的是那筆
+    if (text === savedText && !isSaving(key)) {
+      clearDraft(key)
       return
     }
+    const seq = (saveSeq.current.get(item.id) ?? 0) + 1
+    saveSeq.current.set(item.id, seq)
     onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text } : p)))
     onEdited()
     try {
-      await updateChecklistItem(item.id, { text })
-      clearUnsaved()
+      await saveWithDraft(key, text, () => updateChecklistItem(item.id, { text }))
     } catch (e) {
-      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: item.text } : p)))
-      setUnsaved((u) => ({ ...u, [item.id]: text }))
+      // 較新的一次已送出就不退回，免得舊請求的失敗把畫面蓋回更舊的字
+      if (saveSeq.current.get(item.id) === seq)
+        onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: savedText } : p)))
       setError(errMessage(e))
     }
   }
@@ -254,6 +262,8 @@ export default function ChecklistDetail({
     onEdited()
     try {
       await removeChecklistItem(item.id)
+      // 刪除確定成功才清草稿：失敗時這列會回來，未存的字與重試入口要跟著回來
+      clearDraft(itemDraftKey(item.id))
     } catch (e) {
       onItemsChange((prev) => [...prev, item].sort((a, b) => a.sort_order - b.sort_order))
       setError(errMessage(e))
@@ -343,11 +353,12 @@ export default function ChecklistDetail({
   }
 
   const rowProps = {
-    unsaved,
     focusReq,
     onFocusHandled: clearFocusReq,
     onToggle: handleToggle,
     onSaveText: handleSaveText,
+    onDiscardText: (item: ChecklistItem, savedText: string) =>
+      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text: savedText } : p))),
     onEnter: handleEnter,
     onMergeBack: handleMergeBack,
     onIndent: handleIndent,
@@ -361,7 +372,11 @@ export default function ChecklistDetail({
       <div className="flex flex-none items-center gap-2 px-3 pb-1 pt-3">
         <button
           type="button"
-          onClick={handleBack}
+          onClick={() => {
+            // 離開前把停手未滿 600ms 的標題送出（草稿已在本機，失敗回來仍找得到）
+            titleSave.flush()
+            onBack()
+          }}
           aria-label="返回清單列表"
           className="flex h-9 w-9 flex-none items-center justify-center rounded-[12px] text-ink-2 active:bg-[rgba(35,29,51,0.06)]"
         >
@@ -385,6 +400,7 @@ export default function ChecklistDetail({
           placeholder="標題"
           onChange={(e) => {
             setTitleDraft(e.target.value)
+            setDraftStore(titleKey, e.target.value)
             titleSave.schedule(e.target.value)
           }}
           onFocus={() => {
@@ -397,7 +413,13 @@ export default function ChecklistDetail({
           className="mb-[10px] w-full bg-transparent py-1 text-[23px] font-extrabold leading-[1.3] outline-none placeholder:text-ink-4"
         />
         {titleUnsaved !== null && (
-          <UnsavedNote onRetry={() => saveTitle(titleUnsaved)} />
+          <UnsavedNote
+            onRetry={() => saveTitle(titleUnsaved)}
+            onDiscard={() => {
+              clearDraft(titleKey)
+              setTitleDraft(list.title)
+            }}
+          />
         )}
 
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -477,7 +499,7 @@ export default function ChecklistDetail({
               {checked.length > 0 && (
                 <>
                   <MenuRow
-                    icon="check"
+                    icon="uncheck"
                     label="取消勾選所有項目"
                     onClick={() => {
                       setMenuOpen(false)
@@ -566,11 +588,11 @@ function MenuRow({
 
 interface RowProps {
   item: ChecklistItem
-  unsaved: Record<string, string>
   focusReq: FocusReq | null
   onFocusHandled: () => void
   onToggle: (item: ChecklistItem) => void
-  onSaveText: (item: ChecklistItem, text: string) => void
+  onSaveText: (item: ChecklistItem, text: string, savedText: string) => void
+  onDiscardText: (item: ChecklistItem, savedText: string) => void
   onEnter: (item: ChecklistItem, caret: number, draft: string) => void
   onMergeBack: (item: ChecklistItem, draft: string) => void
   onIndent: (item: ChecklistItem, next: number) => void
@@ -602,7 +624,8 @@ function SortableRow(props: RowProps) {
           {...listeners}
           aria-label="拖曳排序"
           style={{ touchAction: isDragging ? 'none' : undefined }}
-          className="w-[22px] flex-none cursor-grab p-1 text-ink-4 active:cursor-grabbing"
+          // 36px 寬、撐滿列高；-mx-[7px] 抵銷多出的寬度，列內文字位置不變
+          className="-mx-[7px] flex w-9 flex-none cursor-grab items-center justify-center self-stretch text-ink-4 active:cursor-grabbing"
         >
           <Icon name="move" size={13} />
         </button>
@@ -615,11 +638,11 @@ function SortableRow(props: RowProps) {
 // 讓平時的版面只剩「勾選框 + 文字」。
 function Row({
   item,
-  unsaved,
   focusReq,
   onFocusHandled,
   onToggle,
   onSaveText,
+  onDiscardText,
   onEnter,
   onMergeBack,
   onIndent,
@@ -634,18 +657,27 @@ function Row({
   style?: React.CSSProperties
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState(item.text)
+  const key = itemDraftKey(item.id)
+  useDraftsVersion()
+  const stored = getDraft(key)
+  const [draft, setDraft] = useState(() => stored ?? item.text)
   const [focused, setFocused] = useState(false)
+  // 「已存的字」以第一次掛載時的 item.text 為基準、成功後跟著更新：
+  // 樂觀更新會先把 item.text 改成新字，不能拿它判斷有沒有改
+  const savedTextRef = useRef(item.text)
+  if (stored === null && !isSaving(key)) savedTextRef.current = item.text
 
   // 共編關鍵：對方的改動會讓整包 items 被 refetch 換掉，但**正在編輯的這一列不能被蓋**，
   // 否則打到一半的字會被拉回舊值。其餘列照常即時更新。
-  // 存檔失敗的字同理：失焦後也不能被舊值蓋掉，直到重試成功
-  const unsavedText = unsaved[item.id] as string | undefined
+  // 本機草稿同理：寫入成功前一律顯示使用者打的字
   useEffect(() => {
-    if (!focused) setDraft(unsavedText ?? item.text)
-  }, [item.text, focused, unsavedText])
+    if (!focused) setDraft(stored ?? item.text)
+  }, [item.text, focused, stored])
+  const unsavedText = stored !== null && !isSaving(key) && stored !== savedTextRef.current ? stored : null
 
-  const { schedule, flush, cancel } = useDebouncedSave<string>((v) => onSaveText(item, v))
+  const { schedule, flush, cancel } = useDebouncedSave<string>((v) =>
+    onSaveText(item, v, savedTextRef.current),
+  )
 
   // 插入/合併後把游標送到定位。放進 rAF 等這一輪 render 落地，
   // 否則受控值稍後更新會把游標頂到最後面。
@@ -683,7 +715,10 @@ function Row({
           <button
             type="button"
             onClick={() => onToggle(item)}
-            aria-label={item.is_checked ? '取消勾選' : '標記完成'}
+            // 報讀念出是哪一項與目前狀態，例如「護照，未勾選」
+            role="checkbox"
+            aria-checked={item.is_checked}
+            aria-label={item.text || '空白項目'}
             // after 偽元素把觸控區撐到約 30×44，外觀維持 22px 方框
             className={`relative flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[11px] after:content-[''] ${
               item.is_checked
@@ -702,6 +737,7 @@ function Row({
           placeholder={heading ? '小標題' : ''}
           onChange={(e) => {
             setDraft(e.target.value)
+            setDraftStore(key, e.target.value)
             schedule(e.target.value)
           }}
           onFocus={() => setFocused(true)}
@@ -715,8 +751,9 @@ function Row({
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               e.preventDefault()
               const caret = e.currentTarget.selectionStart ?? draft.length
-              // 本列的新內容改由 onEnter 寫，排程中的舊值留著會把它蓋回去
+              // 本列的新內容改由 onEnter 寫，排程中的舊值與草稿留著會把它蓋回去
               cancel()
+              clearDraft(key)
               setDraft(draft.slice(0, caret))
               onEnter(item, caret, draft)
               return
@@ -728,6 +765,7 @@ function Row({
             ) {
               e.preventDefault()
               cancel()
+              clearDraft(key)
               onMergeBack(item, draft)
               return
             }
@@ -755,9 +793,16 @@ function Row({
         </button>
       </div>
 
-      {unsavedText !== undefined && (
+      {unsavedText !== null && !focused && (
         <div className="pl-[30px]">
-          <UnsavedNote onRetry={() => onSaveText(item, draft)} />
+          <UnsavedNote
+            onRetry={() => onSaveText(item, unsavedText, savedTextRef.current)}
+            onDiscard={() => {
+              clearDraft(key)
+              setDraft(savedTextRef.current)
+              onDiscardText(item, savedTextRef.current)
+            }}
+          />
         </div>
       )}
 
@@ -796,16 +841,27 @@ function Row({
   )
 }
 
-function UnsavedNote({ onRetry }: { onRetry: () => void }) {
+function itemDraftKey(id: string) {
+  return `cl-item:${id}`
+}
+
+function UnsavedNote({ onRetry, onDiscard }: { onRetry: () => void; onDiscard: () => void }) {
   return (
     <div className="mb-1 flex items-center gap-2 text-[12.5px] font-bold text-danger-ink" role="alert">
-      <Icon name="warn" size={12} className="text-danger-ink" /> 未儲存
+      <Icon name="warn" size={12} className="text-danger" /> 尚未儲存
       <button
         type="button"
         onClick={onRetry}
         className="rounded-[8px] px-2 py-[2px] text-primary-deep underline underline-offset-2"
       >
         重試
+      </button>
+      <button
+        type="button"
+        onClick={onDiscard}
+        className="rounded-[8px] px-2 py-[2px] text-ink-2 underline underline-offset-2"
+      >
+        改回已存
       </button>
     </div>
   )

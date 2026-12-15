@@ -1,5 +1,28 @@
 import type { IconName } from '../Icon'
-import type { Transport, TransportMode } from '../../lib/types'
+import type { Transport, TransitStep, TransportMode } from '../../lib/types'
+
+// 搭乘步驟的車種圖示。vehicle 存的是 Google 在地化名稱（公車／バス／Bus…），只能比對關鍵字；
+// 認不出的維持列車（大眾運輸的通用圖示）。
+function vehicleIcon(vehicle: string | null): IconName {
+  const v = vehicle ?? ''
+  if (/公車|巴士|公交|客運|バス|버스|bus/i.test(v)) return 'bus'
+  if (/渡輪|輪船|フェリー|ferry|boat/i.test(v)) return 'ferry'
+  return 'train'
+}
+
+// 單一步驟的圖示：交通詳情的步驟列與行程上的交通列共用，同一筆資料到哪都畫同一種車
+export function stepIcon(step: TransitStep): IconName {
+  if (step.mode === 'walk') return 'walk'
+  if (step.mode === 'drive') return 'car'
+  return vehicleIcon(step.vehicle)
+}
+
+// 行程列的圖示：大眾運輸有步驟時看實際搭的車種——全程同一種就畫那一種，混搭才用通用列車
+export function transportIcon(t: Transport): IconName {
+  if (t.mode !== 'transit' || !t.steps) return modeIcon(t.mode)
+  const rides = new Set(t.steps.filter((s) => s.mode === 'transit').map(stepIcon))
+  return rides.size === 1 ? [...rides][0] : 'train'
+}
 
 // 交通模式的中文與圖示（交通列 / 交通詳情共用，對照設計稿 modeWord / ModeIco）。
 export function modeWord(mode: TransportMode): string {
@@ -13,7 +36,7 @@ export function modeWord(mode: TransportMode): string {
     case 'bike':
       return '騎車'
     case 'custom':
-      return '自定義'
+      return '自訂'
     case 'flight':
       return '航班'
   }
@@ -57,7 +80,7 @@ export function modeIcon(mode: TransportMode): IconName {
 // 交通列顯示標籤：航班用編號、自定義用 custom_label、大眾運輸有步驟時顯示路線（公車號），否則模式中文
 export function transportLabel(t: Transport): string {
   if (t.mode === 'flight') return t.flight_no?.trim() || '航班'
-  if (t.mode === 'custom') return t.custom_label?.trim() || '自定義交通'
+  if (t.mode === 'custom') return t.custom_label?.trim() || '自訂交通'
   if (t.mode === 'transit' && t.steps) {
     const lines = t.steps
       .filter((s) => s.mode === 'transit')

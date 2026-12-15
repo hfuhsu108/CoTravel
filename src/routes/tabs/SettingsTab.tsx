@@ -5,6 +5,7 @@ import { usePwa } from '../../lib/pwa/PwaProvider'
 import PushSettingRow from '../../components/PushSettingRow'
 import TripSettingsPanel from './settings/TripSettingsPanel'
 import ListsPanel from './settings/ListsPanel'
+import { confirmLeaveIfUnsaved } from '../../lib/unsavedGuard'
 
 // 畫面：設定分頁。iOS/Android 式「點選進入」的設定清單（之後好擴充更多列），取代上方頁籤切換。
 // 行李分類已隨清單功能改版移除——分類改為清單內的「小標題」列，就地編輯不需另設面板。
@@ -152,7 +153,10 @@ export default function SettingsTab() {
       <div className="flex flex-none items-center gap-2 px-3 pb-2 pt-3">
         <button
           type="button"
-          onClick={() => setSection('menu')}
+          // 內部返回不經路由，useBlocker 攔不到；要自己問同一個未存判斷
+          onClick={() => {
+            if (confirmLeaveIfUnsaved()) setSection('menu')
+          }}
           aria-label="返回設定"
           className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 active:bg-surface-2"
         >

@@ -38,6 +38,7 @@ export default {
         ok: {
           DEFAULT: 'var(--ok)',
           soft: 'var(--ok-soft)',
+          ink: 'var(--ok-ink)',
         },
         warn: {
           DEFAULT: 'var(--warn)',

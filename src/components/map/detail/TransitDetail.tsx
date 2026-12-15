@@ -17,6 +17,7 @@ import DocLinkSheet from '../../docs/DocLinkSheet'
 import FlightSchedule from '../../docs/FlightSchedule'
 import ReminderSection from '../../ReminderSection'
 import MiniRouteMap from '../MiniRouteMap'
+import { stepIcon } from '../transitMeta'
 import RoutePreviewMap from '../RoutePreviewMap'
 import { DetailHead } from './parts'
 
@@ -50,7 +51,7 @@ const MODES: { k: DirectionsMode | 'custom'; t: string }[] = [
   { k: 'walk', t: '步行' },
   { k: 'transit', t: '大眾運輸' },
   { k: 'drive', t: '開車' },
-  { k: 'custom', t: '自定義' },
+  { k: 'custom', t: '自訂' },
 ]
 
 // 路線數據三欄顯示用
@@ -414,6 +415,7 @@ export default function TransitDetail({
                 key={m.k}
                 type="button"
                 onClick={() => selectMode(m.k)}
+                aria-pressed={on}
                 className={`flex-1 rounded-[11px] py-2 text-[13px] font-bold transition ${
                   on ? 'bg-white text-primary-deep shadow-1' : 'text-ink-3'
                 }`}
@@ -613,7 +615,7 @@ function TransitEmbedFallback({
     <div className="mb-4">
       <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-warn-ink">
         查不到大眾運輸路線——這個地區（如日本）Google 不開放給第三方 App，或這段真的沒有班次。
-        {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自定義」保存。' : ''}
+        {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自訂」保存。' : ''}
       </div>
       {online && url ? (
         <iframe
@@ -633,7 +635,7 @@ function TransitEmbedFallback({
         onClick={onUseCustom}
         className="mt-2 w-full rounded-md border border-line py-[10px] text-[13px] font-bold text-ink-2 active:scale-[0.99]"
       >
-        改用自定義交通填入時間
+        改用自訂交通填入時間
       </button>
     </div>
   )
@@ -715,7 +717,7 @@ function StepList({ steps }: { steps: TransitStep[] }) {
       {steps.map((s, i) => (
         <div key={i} className="flex items-start gap-2 text-[13px]">
           <Icon
-            name={s.mode === 'walk' ? 'walk' : 'train'}
+            name={stepIcon(s)}
             size={16}
             className="mt-[1px] flex-none text-primary-deep"
           />

@@ -28,6 +28,7 @@ import {
   moveItemToDay,
   removeCandidate,
   removeFromBookmarks,
+  unscheduleToBookmark,
   removeItem,
   reorderItems,
   setCandidateChosen,
@@ -715,6 +716,30 @@ export default function MapTab() {
     }
   }
 
+  // 從行程移出但保留書籤（只給已收藏的地點用）：資料、備註、標籤都留著，可再排到別天
+  async function handleUnschedule(id: string) {
+    try {
+      const name = items.find((i) => i.id === id)?.name ?? '一個項目'
+      const fromDay = items.find((i) => i.id === id)?.day_id
+      const updated = await unscheduleToBookmark(id)
+      const nextItems = items.map((i) => (i.id === id ? updated : i))
+      setItems(nextItems)
+      setDetailItemId(null)
+      setPopupItemId(null)
+      setSelectedItemId(null)
+      logActivity(
+        tripId,
+        meId,
+        'item_move',
+        `把「${name}」移出${fromDay ? ` ${dayLabelOf(fromDay)}` : '行程'}，保留在書籤`,
+      )
+      void cleanupDanglingTransports(nextItems)
+    } catch (e) {
+      setError(errMessage(e))
+      throw e
+    }
+  }
+
   async function handleToggleCandidate(candidate: AreaCandidate) {
     const next = !candidate.chosen
     setCandidates((cs) => cs.map((c) => (c.id === candidate.id ? { ...c, chosen: next } : c)))
@@ -958,10 +983,7 @@ export default function MapTab() {
                 members={trip.members}
                 meId={meId}
                 unread={unread}
-                onBell={() => {
-                  markSeen()
-                  setNotifOpen(true)
-                }}
+                onBell={() => setNotifOpen(true)}
               />
             )}
 
@@ -1022,6 +1044,7 @@ export default function MapTab() {
               <MarkerPopup
                 item={popupItem}
                 days={days}
+                viewingDayId={currentDayId}
                 onClose={() => {
                   setPopupItemId(null)
                   setSelectedItemId(null)
@@ -1112,6 +1135,7 @@ export default function MapTab() {
             onClose={() => setDetailItemId(null)}
             onUpdate={(patch) => handleUpdateItem(detailItem.id, patch)}
             onRemove={() => handleRemoveItem(detailItem.id)}
+            onUnschedule={() => handleUnschedule(detailItem.id)}
             onDuplicate={() => handleDuplicate(detailItem)}
             onMoveDay={(dayId) => handleMoveDay(detailItem.id, dayId)}
             onToggleCandidate={handleToggleCandidate}
@@ -1166,6 +1190,7 @@ export default function MapTab() {
             members={trip.members}
             meId={meId}
             onClose={() => setNotifOpen(false)}
+            onLoaded={markSeen}
           />
         )}
 
@@ -1174,6 +1199,7 @@ export default function MapTab() {
           <BookmarkListSheet
             bookmarks={bookmarkList}
             days={days}
+            viewingDayId={currentDayId}
             knownTags={knownTags}
             onClose={() => setBookmarkOpen(false)}
             onAddBookmark={() => {
@@ -1192,6 +1218,7 @@ export default function MapTab() {
           <BookmarkDetailSheet
             item={bookmarkDetailItem}
             days={days}
+            viewingDayId={currentDayId}
             members={trip.members}
             meId={meId}
             onClose={() => setBookmarkDetailItem(null)}

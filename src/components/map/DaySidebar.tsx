@@ -166,7 +166,7 @@ export default function DaySidebar({
                   : null
                 return (
                   <Fragment key={it.id}>
-                    <SortableCard id={it.id}>
+                    <SortableCard id={it.id} label={it.name} onOpen={() => onSelectItem(it)}>
                       {it.type === 'area' ? (
                         <AreaCard
                           item={it}

@@ -157,6 +157,7 @@ export default function UploadSheet({
                     key={t.k}
                     type="button"
                     onClick={() => setCategory(t.k)}
+                    aria-pressed={on}
                     className={`inline-flex items-center gap-[6px] rounded-full px-[14px] py-[9px] text-[13px] font-bold transition ${
                       on ? 'bg-primary text-white' : 'bg-line text-ink-2'
                     }`}

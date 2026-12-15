@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
+import { bookmarkRemoveLabel, confirmBookmarkRemoval, scheduledDayText } from '../../lib/bookmarkRemoval'
 import Sheet from '../ui/Sheet'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
+import { formatDayChoice } from '../../lib/date'
 
 const UNTAGGED = '未分類' // 唯一的預設分組：尚未貼標籤的書籤都歸在這裡
 
@@ -17,6 +19,7 @@ interface BookmarkListSheetProps {
   onScheduleToDay: (item: Item, dayId: string) => Promise<void>
   onRemove: (item: Item) => Promise<void> // 已排入→只移出收藏；純書籤→整筆刪
   onUpdateTags: (item: Item, tags: string[]) => Promise<void>
+  viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
 }
 
 // 書籤（收藏）列表（功能 2）：依標籤分組成區塊（景點、餐廳…，可自訂；未貼者歸「未分類」）。
@@ -31,6 +34,7 @@ export default function BookmarkListSheet({
   onScheduleToDay,
   onRemove,
   onUpdateTags,
+  viewingDayId,
 }: BookmarkListSheetProps) {
   // 依標籤分組：每個標籤一組（多標籤者出現在多組），未貼標籤者歸「未分類」
   const sections = useMemo(() => {
@@ -54,6 +58,19 @@ export default function BookmarkListSheet({
   }, [sections, activeTab])
   const activeSection = activeTab === null ? null : sections.find((s) => s.tag === activeTab)
 
+  // 取消收藏後該列會從清單消失，結果要留在列表頂端讓人看見「行程還在」
+  const [info, setInfo] = useState<string | null>(null)
+  async function handleRemove(item: Item) {
+    if (!confirmBookmarkRemoval(item, days)) return
+    const dayText = scheduledDayText(item, days)
+    await onRemove(item)
+    setInfo(
+      dayText
+        ? `已取消收藏「${displayName(item)}」，仍保留在 ${dayText} 的行程`
+        : `已刪除地點「${displayName(item)}」`,
+    )
+  }
+
   const renderRow = (b: Item, keyPrefix: string) => (
     <BookmarkRow
       key={`${keyPrefix}:${b.id}`}
@@ -62,8 +79,9 @@ export default function BookmarkListSheet({
       knownTags={knownTags}
       onOpenDetail={onOpenDetail}
       onScheduleToDay={onScheduleToDay}
-      onRemove={onRemove}
+      onRemove={handleRemove}
       onUpdateTags={onUpdateTags}
+      viewingDayId={viewingDayId}
     />
   )
 
@@ -95,15 +113,25 @@ export default function BookmarkListSheet({
           </button>
         </div>
         <p className="mb-3 text-[12.5px] text-ink-3">依書籤分組收藏；排入行程後仍會保留在這裡。</p>
+        {info && (
+          <div role="status" className="mb-3 flex items-center gap-2 rounded-md bg-ok-soft px-3 py-2 text-[13px] font-bold text-ok-ink">
+            <Icon name="check" size={14} className="flex-none" />
+            <span className="flex-1">{info}</span>
+            <button type="button" onClick={() => setInfo(null)} aria-label="關閉提示" className="flex-none p-1">
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        )}
 
         {bookmarks.length > 0 && (
           <div className="mb-3 flex flex-none gap-2 overflow-x-auto [scrollbar-width:none]">
             <button
               type="button"
               onClick={() => setActiveTab(null)}
+              aria-pressed={activeTab === null}
               className={chipClass(activeTab === null)}
             >
-              全部 <span className="num opacity-70">{bookmarks.length}</span>
+              全部 <span className="num">{bookmarks.length}</span>
             </button>
             {sections.map((sec) => {
               const untagged = sec.tag === UNTAGGED
@@ -112,10 +140,12 @@ export default function BookmarkListSheet({
                   key={sec.tag}
                   type="button"
                   onClick={() => setActiveTab(sec.tag)}
+                  aria-pressed={activeTab === sec.tag}
                   className={chipClass(activeTab === sec.tag, untagged)}
                 >
                   {!untagged && <Icon name="bookmark" size={12} />}
-                  {sec.tag} <span className="num opacity-70">{sec.items.length}</span>
+                  {/* 不再額外降透明度：未選分組的小數字原本只有約 2.69:1 */}
+                  {sec.tag} <span className="num">{sec.items.length}</span>
                 </button>
               )
             })}
@@ -178,6 +208,7 @@ function BookmarkRow({
   onScheduleToDay,
   onRemove,
   onUpdateTags,
+  viewingDayId,
 }: {
   item: Item
   days: Day[]
@@ -186,6 +217,7 @@ function BookmarkRow({
   onScheduleToDay: (item: Item, dayId: string) => Promise<void>
   onRemove: (item: Item) => Promise<void>
   onUpdateTags: (item: Item, tags: string[]) => Promise<void>
+  viewingDayId?: string | null
 }) {
   const [panel, setPanel] = useState<Panel>(null)
   const [busy, setBusy] = useState(false)
@@ -223,9 +255,12 @@ function BookmarkRow({
   return (
     <div className="rounded-lg bg-surface p-[10px] shadow-1">
       <div className="flex items-center gap-[11px]">
+        {/* 縮圖只給滑鼠／觸控點；鍵盤與報讀走旁邊的名稱鈕，免得同一個入口出現兩次（沒照片時還是空名按鈕） */}
         <button
           type="button"
           onClick={() => onOpenDetail(item)}
+          tabIndex={-1}
+          aria-hidden="true"
           className="flex-none active:opacity-80"
         >
           <PlacePhoto
@@ -262,7 +297,8 @@ function BookmarkRow({
                   disabled={busy}
                   onClick={() => removeTag(t)}
                   aria-label={`移除標籤 ${t}`}
-                  className="flex items-center text-ink-3 active:scale-90 disabled:opacity-50"
+                  // -m-2 p-2：可點範圍約 27px 見方，外觀位置不變（原本約 14×11px 很難點中）
+                  className="-m-2 flex items-center p-2 text-ink-3 active:scale-90 disabled:opacity-50"
                 >
                   <Icon name="x" size={11} />
                 </button>
@@ -270,14 +306,16 @@ function BookmarkRow({
             ))}
           </div>
         </div>
+        {/* 已排入＝取消收藏（愛心），未排入＝刪除地點（垃圾桶）：後果不同就不用同一個圖示 */}
         <button
           type="button"
           disabled={busy}
           onClick={() => void run(() => onRemove(item))}
-          aria-label="刪除書籤"
-          className="flex h-8 w-8 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
+          aria-label={`${bookmarkRemoveLabel(item, days)}：${displayName(item)}`}
+          title={bookmarkRemoveLabel(item, days)}
+          className="flex h-10 w-10 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
         >
-          <Icon name="trash" size={17} />
+          <Icon name={scheduled ? 'heart' : 'trash'} size={17} fill={scheduled} />
         </button>
       </div>
 
@@ -351,9 +389,11 @@ function BookmarkRow({
                   setPanel(null)
                 })
               }
-              className="num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-40"
+              className={`num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-40 ${
+                d.id === viewingDayId ? 'ring-2 ring-primary' : ''
+              }`}
             >
-              Day {d.day_index}
+              {formatDayChoice(d)}
             </button>
           ))}
         </div>

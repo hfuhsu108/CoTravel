@@ -5,6 +5,7 @@ import { googleMapsPlaceUrl, openExternal } from '../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
+import { formatDayChoice } from '../../lib/date'
 
 interface MarkerPopupProps {
   item: Item
@@ -12,6 +13,7 @@ interface MarkerPopupProps {
   onClose: () => void
   onOpenDetail: () => void
   onScheduleToDay: (dayId: string) => Promise<void> // 書籤「排入某天」用
+  viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框，對得上剛剛看的行程
 }
 
 // 點地圖標記浮出的小卡（畫面 2）：縮圖＋名稱＋基本資訊（評分／今日營業／備註）＋動作。
@@ -22,6 +24,7 @@ export default function MarkerPopup({
   onClose,
   onOpenDetail,
   onScheduleToDay,
+  viewingDayId,
 }: MarkerPopupProps) {
   const isBookmark = item.status === 'bookmark'
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -156,9 +159,11 @@ export default function MarkerPopup({
                         setBusy(false)
                       }
                     }}
-                    className="num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-50"
+                    className={`num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-50 ${
+                      d.id === viewingDayId ? 'ring-2 ring-primary' : ''
+                    }`}
                   >
-                    Day {d.day_index}
+                    {formatDayChoice(d)}
                   </button>
                 ))}
               </div>

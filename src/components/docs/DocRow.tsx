@@ -50,12 +50,13 @@ export default function DocRow({
           {/* 快取 chip 僅檔案需要；備忘錄內文隨列載入即離線可看 */}
           {doc.kind === 'file' &&
             (cached ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-[2px] text-[11px] font-bold text-[#1f8f6a]">
-                <Icon name="cloud" size={12} /> 離線可用
+              // 強調「這台」：文件兩人共用，但下載是各自裝置的事
+              <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-[2px] text-[11px] font-bold text-ok-ink">
+                <Icon name="cloud" size={12} /> 這台已下載
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full bg-line px-2 py-[2px] text-[11px] font-bold text-ink-2">
-                <Icon name="cloudoff" size={12} /> 未快取
+                <Icon name="cloudoff" size={12} /> 這台未下載
               </span>
             ))}
           {linkedCount > 0 && (

@@ -48,8 +48,9 @@ export default function AreaCard({
             e.stopPropagation()
             setOpen((o) => !o)
           }}
-          aria-label={open ? '收合候選' : '展開候選'}
-          className="flex h-7 w-7 items-center justify-center text-ink-2"
+          aria-label={`${item.name} 的候選店家`}
+          aria-expanded={open}
+          className="flex h-9 w-9 items-center justify-center text-ink-2"
         >
           <span
             className="flex transition-transform"
@@ -72,7 +73,7 @@ export default function AreaCard({
               <button
                 type="button"
                 onClick={() => onToggleCandidate(c)}
-                aria-label={c.chosen ? '取消選定' : '選定今天就去'}
+                aria-label={c.chosen ? '取消選定' : '選定這天要去'}
                 className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
                 style={{
                   background: c.chosen ? 'var(--primary)' : 'var(--surface)',

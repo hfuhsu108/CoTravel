@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
-import Sheet from './ui/Sheet'
+import Sheet, { confirmDiscard } from './ui/Sheet'
 import Button from './ui/Button'
 import Field, { inputClassName } from './ui/Field'
 import Icon from './Icon'
@@ -82,16 +82,22 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
     }
   }
 
-  const heading = created ? '旅程建立完成' : mode === 'create' ? '建立新旅程' : '修改行程'
+  // 整趟稱「旅程」、當天安排稱「行程」
+  const heading = created ? '旅程建立完成' : mode === 'create' ? '建立新旅程' : '修改旅程'
+
+  // 有改動才確認捨棄；建立完成（顯示邀請碼）後已沒有未存內容
+  const formSnapshot = JSON.stringify([name, destination, start, end])
+  const [initialSnapshot] = useState(formSnapshot)
+  const dirty = !created && !busy && formSnapshot !== initialSnapshot
 
   return (
     <>
-      <Sheet onClose={onClose}>
+      <Sheet onClose={onClose} dirty={dirty}>
         <div className="flex items-center justify-between px-[22px] pt-[6px]">
           <h2 className="text-xl font-bold">{heading}</h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => confirmDiscard(dirty) && onClose()}
             className="flex h-9 w-9 items-center justify-center text-ink-2"
             aria-label="關閉"
           >
@@ -170,9 +176,9 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
               </div>
 
               {mode === 'create' && (
-                <Field label="邀請同伴">
+                <Field label="邀請旅伴">
                   <div className="rounded-[13px] border-[1.5px] border-line-strong px-3 py-[10px] text-[13px] leading-[1.5] text-ink-2">
-                    建立後會產生一組 6 碼邀請碼，分享給另一半，對方在「用邀請碼加入」輸入即可一起編（限兩人）。
+                    建立後會產生一組 6 碼邀請碼，分享給旅伴，對方在「用邀請碼加入」輸入即可一起編（限兩人）。
                   </div>
                 </Field>
               )}
@@ -190,7 +196,7 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
         ) : (
           <div className="px-[22px] pb-[34px] pt-[18px]">
             <p className="mb-4 text-sm leading-[1.5] text-ink-2">
-              把這組邀請碼傳給另一半，對方在「用邀請碼加入」輸入後，就能一起編「{created.name}」。
+              把這組邀請碼傳給旅伴，對方在「用邀請碼加入」輸入後，就能一起編「{created.name}」。
             </p>
             <div className="my-2 mb-5">
               <InviteCodeCard code={created.invite_code} />

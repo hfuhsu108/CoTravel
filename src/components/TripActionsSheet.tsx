@@ -54,13 +54,13 @@ export default function TripActionsSheet({
               <MenuRow
                 icon="link"
                 title="顯示邀請碼"
-                subtitle="分享給另一半一起共編"
+                subtitle="分享給旅伴一起共編"
                 onClick={() => setView('code')}
               />
               {isOwner && (
                 <MenuRow
                   icon="edit"
-                  title="修改行程"
+                  title="修改旅程"
                   subtitle="名稱、目的地、日期"
                   onClick={() => onEdit(trip)}
                 />
@@ -68,8 +68,8 @@ export default function TripActionsSheet({
               {isOwner && (
                 <MenuRow
                   icon="trash"
-                  title="刪除行程"
-                  subtitle="連同行程、文件一併移除"
+                  title="刪除旅程"
+                  subtitle="整趟的每日行程、書籤、文件一併移除"
                   danger
                   onClick={() => setView('confirmDelete')}
                 />
@@ -92,7 +92,7 @@ export default function TripActionsSheet({
               <h2 className="text-xl font-bold">邀請碼</h2>
             </div>
             <p className="mb-4 text-sm leading-[1.5] text-ink-2">
-              把這組邀請碼傳給另一半，對方在「用邀請碼加入」輸入後即可一起編「{trip.name}」。
+              把這組邀請碼傳給旅伴，對方在「用邀請碼加入」輸入後即可一起編「{trip.name}」。
             </p>
             <div className="my-2 mb-2">
               <InviteCodeCard code={trip.invite_code} />
@@ -114,7 +114,7 @@ export default function TripActionsSheet({
               <h2 className="text-xl font-bold text-danger-ink">刪除「{trip.name}」？</h2>
             </div>
             <p className="mb-5 text-sm leading-[1.6] text-ink-2">
-              這會永久刪除整趟行程、地圖項目、交通、文件與清單，且無法復原。夥伴也將失去存取。
+              這會永久刪除整趟旅程的每日行程、地圖項目、交通、文件與清單，且無法復原。旅伴也將失去存取。
             </p>
             {err && <p className="mb-3 text-[13px] text-danger-ink">{err}</p>}
             <div className="flex flex-col gap-2">
