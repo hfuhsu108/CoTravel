@@ -72,19 +72,19 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
                   className="flex items-start gap-[6px] text-[13px] leading-[1.45]"
                   style={{ paddingLeft: it.indent === 1 ? 13 : 0 }}
                 >
-                  <span
-                    className={`mt-[3px] flex h-[11px] w-[11px] flex-none items-center justify-center rounded-[3px] border-[1.5px] ${
-                      it.is_checked ? 'border-primary bg-primary text-white' : 'border-ink-4'
-                    }`}
-                  >
-                    {it.is_checked && <Icon name="check" size={7} />}
-                  </span>
-                  {/* 完成項靠勾號＋刪除線區分，字色同未完成：ink-3 在彩色卡底只有 3.85–4.2:1，ink-2 在 11 色皆 ≥5.39 */}
-                  <span
-                    className={`line-clamp-1 text-ink-2 ${it.is_checked ? 'line-through decoration-ink-3' : ''}`}
-                  >
-                    {it.text || '　'}
-                  </span>
+                  {/* 預覽不可勾，所以不畫成空方框（看起來像能點）：完成＝勾號、未完成＝項目符號。
+                      不加刪除線，與內頁一致只靠勾號區分（Codex 2026-12-16） */}
+                  {it.is_checked ? (
+                    <span className="mt-[3px] flex h-[11px] w-[11px] flex-none items-center justify-center rounded-[3px] bg-primary text-white">
+                      <Icon name="check" size={7} />
+                    </span>
+                  ) : (
+                    <span className="mt-[3px] flex h-[11px] w-[11px] flex-none items-center justify-center">
+                      <span className="h-[4px] w-[4px] rounded-full bg-ink-3" />
+                    </span>
+                  )}
+                  {/* 字色同未完成：ink-3 在彩色卡底只有 3.85–4.2:1，ink-2 在 11 色皆 ≥5.39 */}
+                  <span className="line-clamp-1 text-ink-2">{it.text || '　'}</span>
                 </span>
               ),
             )}

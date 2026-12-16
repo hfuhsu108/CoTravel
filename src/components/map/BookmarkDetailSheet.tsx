@@ -11,10 +11,12 @@ import LinkedDocs from '../docs/LinkedDocs'
 import DocLinkSheet from '../docs/DocLinkSheet'
 import { DetailHead, InfoRow, Eyebrow } from './detail/parts'
 import TagEditor from './detail/TagEditor'
+import CategoryPicker from './detail/CategoryPicker'
+import { categoryOf } from '../../lib/placeCategory'
 import PlacePhoto from './PlacePhoto'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
 import { formatDayChoice } from '../../lib/date'
-import { bookmarkRemoveLabel, confirmBookmarkRemoval, scheduledDayText } from '../../lib/bookmarkRemoval'
+import { bookmarkRemovalBlockedText, confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
 
 interface BookmarkDetailSheetProps {
   item: Item
@@ -26,7 +28,10 @@ interface BookmarkDetailSheetProps {
   onScheduleToDay: (dayId: string) => Promise<void>
   onRemove: () => Promise<void>
   viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
+  candidateNames?: string[] // 區域的候選店家名（摘要、展開清單與刪除確認用）
 }
+
+const EMPTY_NAMES: string[] = []
 
 export default function BookmarkDetailSheet({
   item,
@@ -38,11 +43,14 @@ export default function BookmarkDetailSheet({
   onUpdate,
   onScheduleToDay,
   onRemove,
+  candidateNames = EMPTY_NAMES,
 }: BookmarkDetailSheetProps) {
   const { tripId = '' } = useParams()
   const author = members.find((m) => m.user_id === item.created_by)
 
   const live = useLivePlaceDetails(item.google_place_id)
+  const candidateCount = candidateNames.length
+  const [showCandidates, setShowCandidates] = useState(false)
   const [editingAlias, setEditingAlias] = useState(false)
   const [aliasDraft, setAliasDraft] = useState('')
   const [notes, setNotes] = useState(item.notes ?? '')
@@ -229,8 +237,60 @@ export default function BookmarkDetailSheet({
           }
         />
 
-        <InfoRow icon="pin" label="地址" value={live?.address ?? '—'} />
-        <InfoRow icon="clock" label="營業" value={live?.hoursToday ?? '—'} />
+        {/* 區域沒有地址與營業時間，改顯示它的範圍與候選（Codex 2026-12-16：書籤裡要一直看得出是區域） */}
+        {item.type === 'area' ? (
+          <InfoRow
+            icon="area"
+            label="區域"
+            value={[
+              item.time_slot,
+              item.radius_m != null ? `半徑 ${item.radius_m} m` : null,
+              `${candidateCount} 個候選地點`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+        ) : null}
+        {/* 店名原本要到行程詳情才看得到（Codex 2026-12-16）：數量旁可展開 */}
+        {item.type === 'area' && candidateCount > 0 && (
+          <div className="mb-2 pl-[38px]">
+            <button
+              type="button"
+              onClick={() => setShowCandidates((v) => !v)}
+              aria-expanded={showCandidates}
+              className="inline-flex items-center gap-1 text-[13px] font-bold text-primary-deep"
+            >
+              {showCandidates ? '收起候選店家' : '看候選店家'}
+              <Icon name="chevD" size={12} className={showCandidates ? 'rotate-180' : ''} />
+            </button>
+            {showCandidates && (
+              <ul className="mt-1 list-disc pl-5 text-[13.5px] leading-[1.6] text-ink-2">
+                {candidateNames.map((n, i) => (
+                  <li key={`${i}-${n}`}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {item.type === 'area' ? null : (
+          <>
+            <InfoRow icon="pin" label="地址" value={live?.address ?? '—'} />
+            <InfoRow icon="clock" label="營業" value={live?.hoursToday ?? '—'} />
+          </>
+        )}
+
+        {item.type === 'point' && (
+          <div className="my-4">
+            <Eyebrow>類型</Eyebrow>
+            <div className="mt-2">
+              <CategoryPicker
+                value={categoryOf(item)}
+                busy={busy}
+                onChange={(c) => void saveIfChanged({ place_category: c })}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="my-4">
           <Eyebrow>書籤</Eyebrow>
@@ -298,29 +358,27 @@ export default function BookmarkDetailSheet({
             <Icon name={scheduled ? 'move' : 'plus'} size={16} />
             {scheduled ? '改排到…' : '加到行程'}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              // 與書籤列表同一套規則（lib/bookmarkRemoval）：已排入只取消收藏不詢問，未排入整筆刪除先確認
-              if (!confirmBookmarkRemoval(item, days)) return
-              setBusy(true)
-              onRemove()
-                .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
-                .finally(() => setBusy(false))
-            }}
-            // 取消收藏可逆、不用危險色；刪除地點才用紅字
-            className={`flex flex-1 items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold active:scale-[0.98] disabled:opacity-50 ${
-              scheduled ? 'bg-line text-ink-2' : 'bg-pink-soft text-danger-ink'
-            }`}
-          >
-            <Icon name={scheduled ? 'bookmark' : 'trash'} size={16} fill={scheduled} />{' '}
-            {bookmarkRemoveLabel(item, days)}
-          </button>
+          {/* 已排入者不可從書籤刪除（lib/bookmarkRemoval），不放刪除鈕，改在下方說明怎麼做 */}
+          {!scheduled && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!confirmBookmarkRemoval(item, candidateCount)) return
+                setBusy(true)
+                onRemove()
+                  .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
+                  .finally(() => setBusy(false))
+              }}
+              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-pink-soft py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
+            >
+              <Icon name="trash" size={16} /> 刪除此地點
+            </button>
+          )}
         </div>
         {scheduled && (
           <p className="mt-2 text-center text-[12.5px] text-ink-3">
-            取消收藏後，仍保留在 {scheduledDayText(item, days)} 的行程
+            {bookmarkRemovalBlockedText(item, days)}
           </p>
         )}
 
@@ -365,6 +423,7 @@ export default function BookmarkDetailSheet({
           tripId={tripId}
           targetKind="item"
           targetId={item.id}
+          targetName={displayName(item)}
           onChanged={refreshLinked}
           onClose={() => setManageOpen(false)}
         />

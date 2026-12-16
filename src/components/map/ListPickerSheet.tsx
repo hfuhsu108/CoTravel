@@ -3,9 +3,7 @@ import Sheet from '../ui/Sheet'
 import Button from '../ui/Button'
 import Icon from '../Icon'
 import { errMessage } from '../../lib/errMessage'
-
-// 預設清單（功能 2：Google 地圖式，存書籤時至少進「想去」）
-export const DEFAULT_LIST = '想去'
+import { normalizeTag, tagLabel } from '../../lib/bookmarkLists'
 
 interface ListPickerSheetProps {
   placeName: string
@@ -14,7 +12,7 @@ interface ListPickerSheetProps {
   onConfirm: (lists: string[]) => Promise<void> // 成功由父層關閉；失敗於此頁顯示
 }
 
-// 存書籤時選/新增清單（像 Google 地圖「儲存到清單」）：可複選既有清單、可當場新增、預設勾「想去」。
+// 存書籤時選/新增 #標籤：可複選既有標籤、可當場新增，也可以都不選直接加入。
 export default function ListPickerSheet({
   placeName,
   knownLists,
@@ -22,16 +20,17 @@ export default function ListPickerSheet({
   onConfirm,
 }: ListPickerSheetProps) {
   const [extra, setExtra] = useState<string[]>([]) // 本次新增的清單
-  const [selected, setSelected] = useState<Set<string>>(new Set([DEFAULT_LIST]))
+  // 標籤可有可無（使用者 2026-12-16）：不預勾、也不在沒選時自動補「#想去」
+  const [selected, setSelected] = useState<Set<string>>(new Set())
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // 顯示清單 = 「想去」∪ 既有 ∪ 本次新增（去重、保序）
+  // 可選標籤 = 既有 ∪ 本次新增（去重、保序）
   const lists = useMemo(() => {
     const out: string[] = []
     const seen = new Set<string>()
-    for (const t of [DEFAULT_LIST, ...knownLists, ...extra]) {
+    for (const t of [...knownLists, ...extra]) {
       if (!seen.has(t)) {
         seen.add(t)
         out.push(t)
@@ -50,7 +49,7 @@ export default function ListPickerSheet({
   }
 
   function addNew() {
-    const t = draft.trim()
+    const t = normalizeTag(draft)
     if (!t) return
     if (!lists.includes(t)) setExtra((e) => [...e, t])
     setSelected((prev) => new Set(prev).add(t))
@@ -59,11 +58,10 @@ export default function ListPickerSheet({
 
   async function confirm() {
     const chosen = lists.filter((t) => selected.has(t))
-    const finalLists = chosen.length > 0 ? chosen : [DEFAULT_LIST]
     setBusy(true)
     setError(null)
     try {
-      await onConfirm(finalLists) // 成功後父層清掉 pending → 本頁卸載
+      await onConfirm(chosen) // 可為空陣列＝不加標籤。成功後父層清掉 pending → 本頁卸載
     } catch (e) {
       setError(errMessage(e))
       setBusy(false)
@@ -89,6 +87,9 @@ export default function ListPickerSheet({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto py-2">
+          <p className="mb-2 text-[12.5px] text-ink-3">
+            {lists.length > 0 ? '可選 #標籤，也可以都不選。' : '還沒有標籤，可在下方新增，或直接加入書籤。'}
+          </p>
           <div className="flex flex-wrap gap-2">
             {lists.map((t) => {
               const on = selected.has(t)
@@ -102,8 +103,8 @@ export default function ListPickerSheet({
                     on ? 'bg-primary text-white' : 'border border-line bg-surface-2 text-ink-2'
                   }`}
                 >
-                  <Icon name={on ? 'check' : 'tag'} size={14} />
-                  {t}
+                  {on && <Icon name="check" size={14} />}
+                  {tagLabel(t)}
                 </button>
               )
             })}
@@ -122,7 +123,7 @@ export default function ListPickerSheet({
                   addNew()
                 }
               }}
-              placeholder="新增分組，例如：美食、夜景"
+              placeholder="新增標籤，例如 #美食、#夜景"
               className="min-w-0 flex-1 rounded-[12px] border border-line-strong bg-surface-2 px-[14px] py-[10px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white"
             />
             <button

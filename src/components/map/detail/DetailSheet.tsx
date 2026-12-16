@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useOverlayKeys } from '../../../lib/useOverlayKeys'
 import { useParams } from 'react-router-dom'
 import type { AreaCandidate, Day, Document, Item, TripMemberWithProfile } from '../../../lib/types'
 import { displayName, type ItemPatch } from '../../../lib/itinerary'
@@ -61,6 +62,9 @@ export default function DetailSheet({
   // 反向取此項目已連結的文件（詳情頁顯示）。換項目時重抓；失敗不擋詳情其餘內容。
   const [linkedDocs, setLinkedDocs] = useState<Document[]>([])
   const [manageOpen, setManageOpen] = useState(false)
+  // 焦點與 Esc 比照書籤詳情：Tab 不跑到背後的行程、Esc 關閉、關閉後焦點回入口（Codex 2026-12-16）
+  const rootRef = useRef<HTMLDivElement>(null)
+  useOverlayKeys(rootRef, onClose)
 
   // 住宿項目（lodging_id 非 null）的文件掛在「住宿」層級：所有住宿日共用、後續新增的文件自動出現，
   // 且改入住/退房日重建項目時不流失。其餘項目維持 item 層級連結。
@@ -95,7 +99,15 @@ export default function DetailSheet({
   }, [item.id, lodgingId])
 
   return (
-    <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
+    <div
+      ref={rootRef}
+      data-sheet-dialog
+      role="dialog"
+      aria-modal="true"
+      aria-label={displayName(item)}
+      tabIndex={-1}
+      className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft"
+    >
       <div className="relative flex-none">
         {!isArea ? (
           <PlacePhoto
@@ -184,6 +196,7 @@ export default function DetailSheet({
           tripId={tripId}
           targetKind={lodgingId ? 'lodging' : 'item'}
           targetId={lodgingId ?? item.id}
+          targetName={displayName(item)}
           onChanged={refreshLinked}
           onClose={() => setManageOpen(false)}
         />

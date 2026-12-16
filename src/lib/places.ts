@@ -2,6 +2,7 @@
 // 沿用 PlaceSearch 的 Place.fetchFields 模式；需在 Google Cloud 啟用「Places API (New)」。
 // 由 TripMap（位於 APIProvider 內、已透過 useMapsLibrary('places') 載入）傳入 placesLib，
 // 不依賴全域 google.maps.places，避免地圖載入完成、places 尚未載入時的競態。
+import { categoryFromGoogleTypes, type PlaceCategory } from './placeCategory'
 
 export interface PoiDetails {
   name: string
@@ -12,6 +13,7 @@ export interface PoiDetails {
   address: string | null
   rating: number | null
   userRatingCount: number | null
+  place_category: PlaceCategory
 }
 
 export async function fetchPoiDetails(
@@ -20,7 +22,16 @@ export async function fetchPoiDetails(
 ): Promise<PoiDetails> {
   const place = new placesLib.Place({ id: placeId })
   await place.fetchFields({
-    fields: ['displayName', 'location', 'formattedAddress', 'rating', 'userRatingCount', 'photos'],
+    fields: [
+      'displayName',
+      'location',
+      'formattedAddress',
+      'rating',
+      'userRatingCount',
+      'photos',
+      'primaryType',
+      'types',
+    ],
   })
   return {
     name: place.displayName ?? '未命名地點',
@@ -31,5 +42,6 @@ export async function fetchPoiDetails(
     address: place.formattedAddress ?? null,
     rating: place.rating ?? null,
     userRatingCount: place.userRatingCount ?? null,
+    place_category: categoryFromGoogleTypes(place.primaryType, place.types),
   }
 }

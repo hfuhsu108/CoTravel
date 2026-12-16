@@ -84,6 +84,7 @@ export interface Item {
   radius_m: number | null // 區域圓形半徑（type=area 時）
   is_bookmarked: boolean // 收藏旗標（功能 2：與 status/day_id 脫鉤；排入某天後仍可為 true）
   tags: string[] // 清單（功能 2：Google 地圖式，一個地點可在多個清單），如 ['想去','美食']
+  place_category: string | null // 地點類型（lib/placeCategory 的 key）；null＝尚未辨識
   timezone: string | null // 該地點 IANA 時區（功能 5：由座標自動推得；通知換算用）
   alias: string | null // 自定義別名（顯示用；空則用 name）
   stay_minutes: number | null // 停留分鐘（三時間：抵達=scheduled_time、離開=抵達+停留）

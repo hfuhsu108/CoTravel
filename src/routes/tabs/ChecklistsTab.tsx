@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
 import { useTripRealtime } from '../../lib/tripRealtime'
@@ -19,6 +19,7 @@ import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
 import ChecklistCard from '../../components/checklists/ChecklistCard'
 import { getDraft } from '../../lib/drafts'
+import UndoBar from '../../components/ui/UndoBar'
 
 // 清單分頁（Google Keep 式的共編便利貼）：兩欄瀑布流卡片、可上色、可釘選置頂、可封存。
 // 通知策略：新增/刪除/封存即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
@@ -35,6 +36,8 @@ export default function ChecklistsTab() {
   // 是否至少成功載入過一次：初載失敗時不可顯示「還沒有清單」，會被誤會成資料被清空
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [undoArchive, setUndoArchive] = useState<Checklist | null>(null)
+  const dismissUndoArchive = useCallback(() => setUndoArchive(null), [])
   const [openId, setOpenId] = useState<string | null>(null)
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
   const [viewArchived, setViewArchived] = useState(false)
@@ -172,6 +175,8 @@ export default function ChecklistsTab() {
         'checklist_archive',
         `${next ? '封存' : '取消封存'}了清單「${listLabel(list)}」`,
       )
+      // 封存後回到列表，卡片就不見了：給幾秒「復原」，不必去「已封存」裡找
+      setUndoArchive(next ? { ...list, is_archived: true } : null)
     } catch (e) {
       setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, is_archived: !next } : l)))
       setError(errMessage(e))
@@ -379,6 +384,20 @@ export default function ChecklistsTab() {
         >
           <Icon name="plus" size={26} />
         </button>
+      )}
+
+      {undoArchive && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[96px] z-30">
+          <UndoBar
+            message={`已封存「${listLabel(undoArchive)}」`}
+            onUndo={() => {
+              const l = undoArchive
+              setUndoArchive(null)
+              void handleToggleArchive({ ...l, is_archived: true })
+            }}
+            onDismiss={dismissUndoArchive}
+          />
+        </div>
       )}
     </div>
   )

@@ -49,6 +49,7 @@ async function generateLodgingItems(lodging: Lodging): Promise<void> {
       photo_url: lodging.photo_url, // 飯店照片帶到行程地標
       lodging_id: lodging.id,
       lodging_auto: true, // 自動產生的頭/尾；手動複製本為 false，住宿編輯重產生時不刪
+      place_category: 'lodging',
     }
     // 先尾後頭：尾用 max+1、頭用 min-1，兩者互不影響（尾插入不改變 min）
     if (date < lodging.check_out) {

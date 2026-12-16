@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from '../../Icon'
+import { normalizeTag, tagLabel } from '../../../lib/bookmarkLists'
 
 interface TagEditorProps {
   tags: string[]
@@ -12,7 +13,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
   const [draft, setDraft] = useState('')
 
   function addTag() {
-    const t = draft.trim()
+    const t = normalizeTag(draft)
     if (!t) return
     if (!tags.includes(t)) onChange([...tags, t])
     setDraft('')
@@ -29,12 +30,12 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
           key={t}
           className="inline-flex items-center gap-1 rounded-full bg-line px-[10px] py-[4px] text-[12.5px] font-bold text-ink-2"
         >
-          {t}
+          {tagLabel(t)}
           <button
             type="button"
             disabled={busy}
             onClick={() => removeTag(t)}
-            aria-label={`從書籤移除 ${t}`}
+            aria-label={`移除標籤 ${tagLabel(t)}`}
             // -m-2 p-2：放大可點範圍、外觀位置不變
             className="-m-2 flex items-center p-2 text-ink-3 active:scale-90 disabled:opacity-50"
           >
@@ -55,7 +56,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
           }
         }}
         onBlur={addTag}
-        placeholder="加入書籤分組…"
+        placeholder="加入 #標籤…"
         className="min-w-[88px] flex-1 rounded-full border border-line-strong bg-surface-2 px-[12px] py-[5px] text-[12.5px] text-ink outline-none focus:border-primary focus:bg-white"
       />
     </div>

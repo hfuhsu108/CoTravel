@@ -156,6 +156,7 @@ export default function LodgingCard({
           tripId={tripId}
           targetKind="lodging"
           targetId={lodging.id}
+          targetName={lodging.name}
           onChanged={refreshLinked}
           onClose={() => setManageOpen(false)}
         />

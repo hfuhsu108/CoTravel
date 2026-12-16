@@ -1,104 +1,116 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
-import { bookmarkRemoveLabel, confirmBookmarkRemoval, scheduledDayText } from '../../lib/bookmarkRemoval'
+import { confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
 import Sheet from '../ui/Sheet'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
+import CategoryBadge, { CategoryPlaceholder } from './CategoryBadge'
 import { formatDayChoice } from '../../lib/date'
+import { BADGE_ORDER, badgeKeyOf, badgeOf, type BadgeKey } from '../../lib/placeCategory'
 
-const UNTAGGED = '未分類' // 唯一的預設分組：尚未貼標籤的書籤都歸在這裡
+import { normalizeTag, tagLabel } from '../../lib/bookmarkLists'
 
 interface BookmarkListSheetProps {
   bookmarks: Item[] // is_bookmarked 的項目（含已排入某天者）
   days: Day[]
   knownTags: string[] // 全趟用過的標籤（供快速選用）
+  candidateCountOf: (itemId: string) => number // 區域的候選數（刪除確認要說明會一起刪）
   onClose: () => void
   onAddBookmark: () => void
   onOpenDetail: (item: Item) => void
+  onViewDay: (item: Item) => void // 已排入者：關列表、切到那天並選取
   onScheduleToDay: (item: Item, dayId: string) => Promise<void>
-  onRemove: (item: Item) => Promise<void> // 已排入→只移出收藏；純書籤→整筆刪
+  onRemove: (item: Item) => Promise<void> // 只會收到未排入者（整筆刪）
   onUpdateTags: (item: Item, tags: string[]) => Promise<void>
   viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
 }
 
-// 書籤（收藏）列表（功能 2）：依標籤分組成區塊（景點、餐廳…，可自訂；未貼者歸「未分類」）。
-// 每筆可直接貼/移標籤、加到行程、刪除。加到行程後仍留在列表（is_bookmarked 不變）。
+// 書籤列表：上方兩列固定篩選（類型、#標籤，可疊加），下方一個地點一張卡。
+// 為什麼不依標籤展開：一個地點可有多個標籤，展開後同一家店會出現好幾張卡，數量也對不上（Codex 2026-12-16）。
+// 不設「尚未分組」：使用者定義分組就是標籤（2026-12-16），沒貼標籤就只是沒有標籤，不是一個類別。
 export default function BookmarkListSheet({
   bookmarks,
   days,
   knownTags,
+  candidateCountOf,
   onClose,
   onAddBookmark,
   onOpenDetail,
+  onViewDay,
   onScheduleToDay,
   onRemove,
   onUpdateTags,
   viewingDayId,
 }: BookmarkListSheetProps) {
-  // 依標籤分組：每個標籤一組（多標籤者出現在多組），未貼標籤者歸「未分類」
-  const sections = useMemo(() => {
+  const [catFilter, setCatFilter] = useState<BadgeKey | null>(null)
+  const [groupFilter, setGroupFilter] = useState<string | null>(null)
+
+  // 兩列篩選鍵都由「全部書籤」產生，不隨另一個條件變動，按鍵位置才不會跳
+  const catCounts = useMemo(() => {
+    const m = new Map<BadgeKey, number>()
+    for (const b of bookmarks) {
+      const k = badgeKeyOf(b)
+      m.set(k, (m.get(k) ?? 0) + 1)
+    }
+    return BADGE_ORDER.filter((k) => m.has(k)).map((k) => ({ k, n: m.get(k) as number }))
+  }, [bookmarks])
+  const groups = useMemo(() => {
     const tagSet = new Set<string>()
     for (const b of bookmarks) for (const t of b.tags) tagSet.add(t)
-    const tags = [...tagSet].sort((a, b) => a.localeCompare(b))
-    const result: { tag: string; items: Item[] }[] = tags.map((t) => ({
-      tag: t,
-      items: bookmarks.filter((b) => b.tags.includes(t)),
-    }))
-    const untagged = bookmarks.filter((b) => b.tags.length === 0)
-    if (untagged.length > 0) result.push({ tag: UNTAGGED, items: untagged })
-    return result
+    const keys = [...tagSet].sort((a, b) => a.localeCompare(b))
+    return keys.map((key) => ({ key, n: bookmarks.filter((b) => b.tags.includes(key)).length }))
   }, [bookmarks])
 
-  // 橫列清單分頁：null = 全部（分組總覽），其餘為選中的清單名（只看該清單）
-  const [activeTab, setActiveTab] = useState<string | null>(null)
-  // 選中的清單若被清空（移除最後一筆 / 改標籤），自動退回「全部」，避免停在空白分頁
+  // 只有選中的條件「整個不存在了」（例如刪掉最後一筆）才退回全部；兩條件沒交集時保留，改顯示提示
   useEffect(() => {
-    if (activeTab !== null && !sections.some((s) => s.tag === activeTab)) setActiveTab(null)
-  }, [sections, activeTab])
-  const activeSection = activeTab === null ? null : sections.find((s) => s.tag === activeTab)
+    if (catFilter !== null && !catCounts.some((x) => x.k === catFilter)) setCatFilter(null)
+  }, [catCounts, catFilter])
+  useEffect(() => {
+    if (groupFilter !== null && !groups.some((g) => g.key === groupFilter)) setGroupFilter(null)
+  }, [groups, groupFilter])
 
-  // 取消收藏後該列會從清單消失，結果要留在列表頂端讓人看見「行程還在」
-  const [info, setInfo] = useState<string | null>(null)
-  async function handleRemove(item: Item) {
-    if (!confirmBookmarkRemoval(item, days)) return
-    const dayText = scheduledDayText(item, days)
-    await onRemove(item)
-    setInfo(
-      dayText
-        ? `已取消收藏「${displayName(item)}」，仍保留在 ${dayText} 的行程`
-        : `已刪除地點「${displayName(item)}」`,
-    )
-  }
-
-  const renderRow = (b: Item, keyPrefix: string) => (
-    <BookmarkRow
-      key={`${keyPrefix}:${b.id}`}
-      item={b}
-      days={days}
-      knownTags={knownTags}
-      onOpenDetail={onOpenDetail}
-      onScheduleToDay={onScheduleToDay}
-      onRemove={handleRemove}
-      onUpdateTags={onUpdateTags}
-      viewingDayId={viewingDayId}
-    />
+  const shown = useMemo(
+    () =>
+      bookmarks.filter(
+        (b) =>
+          (catFilter === null || badgeKeyOf(b) === catFilter) &&
+          (groupFilter === null || b.tags.includes(groupFilter)),
+      ),
+    [bookmarks, catFilter, groupFilter],
   )
 
-  // chip 樣式：選中實心、未選 soft；未分類用中性灰
-  const chipClass = (selected: boolean, untagged = false) =>
-    `flex flex-none items-center gap-1 whitespace-nowrap rounded-full px-[13px] py-[6px] text-[12.5px] font-bold active:scale-95 ${
-      selected
-        ? untagged
-          ? 'bg-ink-2 text-white'
-          : 'bg-primary text-white'
-        : untagged
-          ? 'bg-line text-ink-3'
-          : 'bg-primary-soft text-primary-deep'
-    }`
+  // 刪除結果；換篩選就清掉，免得提示停在不相干的結果上
+  const [info, setInfo] = useState<string | null>(null)
+  useEffect(() => setInfo(null), [catFilter, groupFilter])
+  async function handleRemove(item: Item) {
+    if (!confirmBookmarkRemoval(item, candidateCountOf(item.id))) return
+    await onRemove(item)
+    setInfo(`已刪除地點「${displayName(item)}」`)
+  }
+
+  // 兩列篩選鍵共用同一組尺寸（固定高度、內距、字級、1px 框），只換顏色：
+  // 原本兩列各自一套（29.3 vs 30.8px 高、12 vs 12.5px 字），上下對不齊（使用者 2026-12-16 指出）。
+  // 框線一律 1px，沒有框的狀態用透明框，選取前後高度才不會差一條線
+  const chipBase =
+    'flex h-8 flex-none items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12.5px] font-bold active:scale-95'
+
+  // 標籤：選中實心紫、未選淡紫
+  const chipClass = (selected: boolean) =>
+    `${chipBase} border-transparent ${selected ? 'bg-primary text-white' : 'bg-primary-soft text-primary-deep'}`
+
+  // 類型篩選用中性色（白底細框），和標籤的紫色區分開，一看就知道是兩組不同的篩選
+  const catChipClass = (selected: boolean) =>
+    `${chipBase} ${selected ? 'border-transparent bg-ink-2 text-white' : 'border-line-strong bg-surface text-ink-2'}`
+
+  const noMatchText =
+    catFilter !== null && groupFilter !== null
+      ? `${tagLabel(groupFilter)} 裡沒有${badgeOf(catFilter).label}`
+      : '沒有符合的地點'
 
   return (
-    <Sheet onClose={onClose}>
+    // 固定高度：篩選結果多寡不再讓面板伸縮、讓篩選鍵上下跳動
+    <Sheet onClose={onClose} className="h-[88%]">
       <div className="flex min-h-0 flex-1 flex-col px-[22px] pb-[28px] pt-1">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-xl font-bold">
@@ -112,7 +124,7 @@ export default function BookmarkListSheet({
             <Icon name="plus" size={15} /> 新增書籤
           </button>
         </div>
-        <p className="mb-3 text-[12.5px] text-ink-3">依書籤分組收藏；排入行程後仍會保留在這裡。</p>
+        <p className="mb-3 text-[12.5px] text-ink-3">排進行程的地點都會在這裡；類型由 Google 自動判斷，可在詳情修改。</p>
         {info && (
           <div role="status" className="mb-3 flex items-center gap-2 rounded-md bg-ok-soft px-3 py-2 text-[13px] font-bold text-ok-ink">
             <Icon name="check" size={14} className="flex-none" />
@@ -124,32 +136,63 @@ export default function BookmarkListSheet({
         )}
 
         {bookmarks.length > 0 && (
-          <div className="mb-3 flex flex-none gap-2 overflow-x-auto [scrollbar-width:none]">
-            <button
-              type="button"
-              onClick={() => setActiveTab(null)}
-              aria-pressed={activeTab === null}
-              className={chipClass(activeTab === null)}
+          <>
+            <div
+              role="group"
+              aria-label="依類型篩選"
+              className="mb-2 flex flex-none gap-2 overflow-x-auto [scrollbar-width:none]"
             >
-              全部 <span className="num">{bookmarks.length}</span>
-            </button>
-            {sections.map((sec) => {
-              const untagged = sec.tag === UNTAGGED
-              return (
+              <button
+                type="button"
+                onClick={() => setCatFilter(null)}
+                aria-pressed={catFilter === null}
+                className={catChipClass(catFilter === null)}
+              >
+                所有類型
+              </button>
+              {catCounts.map(({ k, n }) => {
+                const { icon, label } = badgeOf(k)
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setCatFilter((f) => (f === k ? null : k))}
+                    aria-pressed={catFilter === k}
+                    className={catChipClass(catFilter === k)}
+                  >
+                    <Icon name={icon} size={12} />
+                    {label} <span className="num">{n}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div
+              role="group"
+              aria-label="依標籤篩選"
+              className="mb-3 flex flex-none gap-2 overflow-x-auto [scrollbar-width:none]"
+            >
+              <button
+                type="button"
+                onClick={() => setGroupFilter(null)}
+                aria-pressed={groupFilter === null}
+                className={chipClass(groupFilter === null)}
+              >
+                所有標籤
+              </button>
+              {groups.map(({ key, n }) => (
                 <button
-                  key={sec.tag}
+                  key={key}
                   type="button"
-                  onClick={() => setActiveTab(sec.tag)}
-                  aria-pressed={activeTab === sec.tag}
-                  className={chipClass(activeTab === sec.tag, untagged)}
+                  onClick={() => setGroupFilter((g) => (g === key ? null : key))}
+                  aria-pressed={groupFilter === key}
+                  className={chipClass(groupFilter === key)}
                 >
-                  {!untagged && <Icon name="tag" size={12} />}
-                  {/* 不再額外降透明度：未選分組的小數字原本只有約 2.69:1 */}
-                  {sec.tag} <span className="num">{sec.items.length}</span>
+                  {tagLabel(key)} <span className="num">{n}</span>
                 </button>
-              )
-            })}
-          </div>
+              ))}
+            </div>
+          </>
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
@@ -162,34 +205,46 @@ export default function BookmarkListSheet({
                 在地圖搜尋或點地標，按「加入書籤」收藏想去的地方。
               </p>
             </div>
-          ) : activeTab === null ? (
-            // 全部：依清單分組總覽
-            <div className="flex flex-col gap-4 pb-2">
-              {sections.map((sec) => (
-                <div key={sec.tag}>
-                  <div className="mb-2 flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-[11px] py-[4px] text-[12.5px] font-bold ${
-                        sec.tag === UNTAGGED
-                          ? 'bg-line text-ink-3'
-                          : 'bg-primary-soft text-primary-deep'
-                      }`}
-                    >
-                      {sec.tag !== UNTAGGED && <Icon name="tag" size={12} />}
-                      {sec.tag}
-                    </span>
-                    <span className="num text-[12px] text-ink-3">{sec.items.length}</span>
-                  </div>
-                  <div className="flex flex-col gap-[10px]">
-                    {sec.items.map((b) => renderRow(b, sec.tag))}
-                  </div>
-                </div>
-              ))}
+          ) : shown.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 px-5 py-10 text-center">
+              <p className="text-[14px] font-bold text-ink-2">{noMatchText}</p>
+              <div className="flex gap-2">
+                {groupFilter !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupFilter(null)}
+                    className="rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95"
+                  >
+                    清除標籤
+                  </button>
+                )}
+                {catFilter !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setCatFilter(null)}
+                    className="rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95"
+                  >
+                    清除類型
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
-            // 單一清單：平鋪該清單的書籤（分類已由上方 chip 表明）
             <div className="flex flex-col gap-[10px] pb-2">
-              {activeSection?.items.map((b) => renderRow(b, activeSection.tag))}
+              {shown.map((b) => (
+                <BookmarkRow
+                  key={b.id}
+                  item={b}
+                  days={days}
+                  knownTags={knownTags}
+                  onOpenDetail={onOpenDetail}
+                  onViewDay={onViewDay}
+                  onScheduleToDay={onScheduleToDay}
+                  onRemove={handleRemove}
+                  onUpdateTags={onUpdateTags}
+                  viewingDayId={viewingDayId}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -205,6 +260,7 @@ function BookmarkRow({
   days,
   knownTags,
   onOpenDetail,
+  onViewDay,
   onScheduleToDay,
   onRemove,
   onUpdateTags,
@@ -214,6 +270,7 @@ function BookmarkRow({
   days: Day[]
   knownTags: string[]
   onOpenDetail: (item: Item) => void
+  onViewDay: (item: Item) => void
   onScheduleToDay: (item: Item, dayId: string) => Promise<void>
   onRemove: (item: Item) => Promise<void>
   onUpdateTags: (item: Item, tags: string[]) => Promise<void>
@@ -240,7 +297,7 @@ function BookmarkRow({
   }
 
   function addTag(raw: string) {
-    const t = raw.trim()
+    const t = normalizeTag(raw)
     if (!t || item.tags.includes(t)) {
       setDraft('')
       return
@@ -266,13 +323,14 @@ function BookmarkRow({
           }}
           tabIndex={-1}
           aria-hidden="true"
-          className="flex-none active:opacity-80"
+          className="relative flex-none active:opacity-80"
         >
           <PlacePhoto
             item={item}
             alt={displayName(item)}
             className="h-[52px] w-[52px] rounded-[13px] object-cover"
-            fallback={<div className="ph ph-warm h-[52px] w-[52px] rounded-[13px]" />}
+            fallback={<CategoryPlaceholder item={item} className="h-[52px] w-[52px] rounded-[13px]" />}
+            overlay={<CategoryBadge item={item} size={20} className="absolute -bottom-[4px] -right-[4px]" />}
           />
         </button>
         <div className="min-w-0 flex-1">
@@ -297,12 +355,12 @@ function BookmarkRow({
                 key={t}
                 className="inline-flex items-center gap-1 rounded-full bg-line px-[9px] py-[2px] text-[11px] font-bold text-ink-2"
               >
-                {t}
+                {tagLabel(t)}
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => removeTag(t)}
-                  aria-label={`移除標籤 ${t}`}
+                  aria-label={`移除標籤 ${tagLabel(t)}`}
                   // -m-2 p-2：可點範圍約 27px 見方，外觀位置不變（原本約 14×11px 很難點中）
                   className="-m-2 flex items-center p-2 text-ink-3 active:scale-90 disabled:opacity-50"
                 >
@@ -312,17 +370,19 @@ function BookmarkRow({
             ))}
           </div>
         </div>
-        {/* 已排入＝取消收藏（愛心），未排入＝刪除地點（垃圾桶）：後果不同就不用同一個圖示 */}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void run(() => onRemove(item))}
-          aria-label={`${bookmarkRemoveLabel(item, days)}：${displayName(item)}`}
-          title={bookmarkRemoveLabel(item, days)}
-          className="flex h-10 w-10 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
-        >
-          <Icon name={scheduled ? 'bookmark' : 'trash'} size={17} fill={scheduled} />
-        </button>
+        {/* 已排入者不可從書籤刪除，乾脆不放垃圾桶（按了只會被擋），改在下方提供「查看當天」 */}
+        {!scheduled && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => onRemove(item))}
+            aria-label={`刪除此地點：${displayName(item)}`}
+            title="刪除此地點"
+            className="flex h-10 w-10 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
+          >
+            <Icon name="trash" size={17} />
+          </button>
+        )}
       </div>
 
       <div className="mt-[10px] flex items-center gap-2">
@@ -332,7 +392,7 @@ function BookmarkRow({
           onClick={() => setPanel((p) => (p === 'tag' ? null : 'tag'))}
           className="flex items-center gap-1 rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95 disabled:opacity-60"
         >
-          <Icon name="tag" size={14} /> 分組
+          <Icon name="tag" size={14} /> 標籤
         </button>
         <button
           type="button"
@@ -343,6 +403,16 @@ function BookmarkRow({
           <Icon name={scheduled ? 'move' : 'plus'} size={14} />
           {scheduled ? '改排到…' : '加到行程'}
         </button>
+        {scheduled && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onViewDay(item)}
+            className="flex items-center gap-1 rounded-[12px] bg-primary-soft px-3 py-[7px] text-[13px] font-bold text-primary-deep active:scale-95 disabled:opacity-60"
+          >
+            <Icon name="map" size={14} /> 查看當天
+          </button>
+        )}
       </div>
 
       {panel === 'tag' && (
@@ -358,7 +428,7 @@ function BookmarkRow({
                   className="rounded-full bg-surface-2 px-3 py-[5px] text-[12.5px] font-bold text-ink-2 active:scale-95 disabled:opacity-50"
                   style={{ border: '1px solid var(--line)' }}
                 >
-                  + {t}
+                  + {tagLabel(t)}
                 </button>
               ))}
             </div>
@@ -375,7 +445,7 @@ function BookmarkRow({
                 addTag(draft)
               }
             }}
-            placeholder="新增分組，Enter 加入"
+            placeholder="新增標籤，例如 #美食，Enter 加入"
             className="w-full rounded-[12px] border border-line-strong bg-surface-2 px-[12px] py-[8px] text-[13px] text-ink outline-none focus:border-primary focus:bg-white"
           />
         </div>

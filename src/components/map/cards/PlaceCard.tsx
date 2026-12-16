@@ -4,6 +4,8 @@ import { formatMin, type EffTime } from '../../../lib/schedule'
 import { formatDurationZh } from '../../../lib/time'
 import Icon from '../../Icon'
 import PlacePhoto from '../PlacePhoto'
+import CategoryBadge, { CategoryPlaceholder } from '../CategoryBadge'
+import { tagLabel } from '../../../lib/bookmarkLists'
 
 interface PlaceCardProps {
   item: Item
@@ -50,7 +52,8 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
           item={item}
           alt={displayName(item)}
           className="h-[58px] w-[58px] rounded-[14px] object-cover"
-          fallback={<div className="ph h-[58px] w-[58px] rounded-[14px]" />}
+          fallback={<CategoryPlaceholder item={item} className="h-[58px] w-[58px] rounded-[14px]" />}
+          overlay={<CategoryBadge item={item} className="absolute -bottom-[5px] -right-[5px]" />}
         />
         <span
           className="num absolute -left-[7px] -top-[7px] flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-primary text-[13px] font-extrabold text-white"
@@ -82,12 +85,6 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
               {stayLabel}
             </span>
           )}
-          {/* 住宿膠囊移到時間/停留之後，讓抵達時間 chip 在各卡片左緣對齊 */}
-          {item.lodging_id && (
-            <span className="flex items-center gap-1 rounded-full bg-primary-soft px-2 py-[2px] text-[11px] font-bold text-primary-deep">
-              <Icon name="bed" size={12} /> 住宿
-            </span>
-          )}
           {/* 提醒直接顯示內容（不只一顆 chip），多則加「+N」；完整清單在詳情頁 */}
           {warnings && warnings.length > 0 && (
             <span
@@ -104,7 +101,7 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
               key={t}
               className="rounded-full bg-line px-2 py-[2px] text-[11px] font-bold text-ink-2"
             >
-              {t}
+              {tagLabel(t)}
             </span>
           ))}
         </div>

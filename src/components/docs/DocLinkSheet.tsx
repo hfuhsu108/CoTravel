@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import type { Document } from '../../lib/types'
+import type { Document, DocumentCategory } from '../../lib/types'
+import UploadSheet from './UploadSheet'
 import {
   linkDocumentToItem,
   linkDocumentToLodging,
@@ -22,6 +22,7 @@ interface DocLinkSheetProps {
   tripId: string
   targetKind: 'item' | 'transport' | 'lodging'
   targetId: string
+  targetName?: string // 上傳鈕寫「上傳並連結到〈名稱〉」，讓人知道會連到哪
   onChanged: () => void // 連結變動後通知父層重抓已連結清單
   onClose: () => void
 }
@@ -38,10 +39,10 @@ export default function DocLinkSheet({
   tripId,
   targetKind,
   targetId,
+  targetName,
   onChanged,
   onClose,
 }: DocLinkSheetProps) {
-  const navigate = useNavigate()
   const [docs, setDocs] = useState<Document[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -71,6 +72,35 @@ export default function DocLinkSheet({
     }
   }, [tripId, targetKind, targetId])
 
+  function linkTo(docId: string) {
+    if (targetKind === 'item') return linkDocumentToItem(docId, targetId)
+    if (targetKind === 'transport') return linkDocumentToTransport(docId, targetId)
+    return linkDocumentToLodging(docId, targetId)
+  }
+
+  // 剛上傳的檔案連到這裡。上傳成功、連結失敗時留著「重試連結」，免得再傳一次同一份
+  const [uploadOpen, setUploadOpen] = useState(false)
+  const [pendingLink, setPendingLink] = useState<Document | null>(null)
+  async function linkNew(doc: Document, cacheFailed?: boolean) {
+    setPendingLink(null)
+    setError(null)
+    try {
+      await linkTo(doc.id)
+      setLinkedIds((prev) => new Set(prev).add(doc.id))
+      onChanged()
+      if (cacheFailed) setError(`「${doc.file_name}」已上傳並連結，但這台裝置離線下載失敗，可到文件匣點開重試。`)
+    } catch (e) {
+      setPendingLink(doc)
+      setError(`「${doc.file_name}」已上傳，但連結失敗：${errMessage(e)}`)
+    }
+  }
+
+  // 與這裡同分類的文件排前面（住宿先看到訂房單），其餘照原順序
+  const sortedDocs = [...docs].sort(
+    (a, b) =>
+      Number(b.category === DEFAULT_CATEGORY[targetKind]) - Number(a.category === DEFAULT_CATEGORY[targetKind]),
+  )
+
   async function toggle(docId: string) {
     const wasLinked = linkedIds.has(docId)
     setBusyId(docId)
@@ -91,7 +121,7 @@ export default function DocLinkSheet({
         else await linkDocumentToTransport(docId, targetId)
       } else {
         if (wasLinked) await unlinkDocumentFromLodging(docId, targetId)
-        else await linkDocumentToLodging(docId, targetId)
+        else await linkTo(docId)
       }
       onChanged()
     } catch (e) {
@@ -109,6 +139,7 @@ export default function DocLinkSheet({
   }
 
   return (
+    <>
     <Sheet stacked onClose={onClose}>
       <div className="flex min-h-0 flex-col px-[22px] pb-[34px] pt-2">
         <div className="mb-3 flex items-center justify-between">
@@ -135,11 +166,11 @@ export default function DocLinkSheet({
           ) : docs.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-8 text-center">
               <Icon name="doc" size={28} className="text-ink-4" />
-              <p className="text-[14px] text-ink-3">還沒有文件，先到文件匣上傳。</p>
+              <p className="text-[14px] text-ink-3">還沒有文件，可直接用下方按鈕上傳。</p>
             </div>
           ) : (
             <div className="flex flex-col gap-[9px]">
-              {docs.map((d) => {
+              {sortedDocs.map((d) => {
                 const on = linkedIds.has(d.id)
                 return (
                   <button
@@ -178,17 +209,49 @@ export default function DocLinkSheet({
           )}
         </div>
 
+        {pendingLink && (
+          <button
+            type="button"
+            onClick={() => void linkNew(pendingLink)}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[11px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+          >
+            <Icon name="refresh" size={15} /> 重試連結「{pendingLink.file_name}」
+          </button>
+        )}
+
+        {/* 原本只關面板、跳到文件匣，還要自己再找上傳鈕，上傳完也不會連回來（Codex 2026-12-16）：
+            改成就地開上傳表單、預選對應分類，上傳成功即連到這裡 */}
         <button
           type="button"
-          onClick={() => {
-            onClose()
-            navigate(`/trips/${tripId}/docs`)
-          }}
+          onClick={() => setUploadOpen(true)}
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-line bg-surface py-[13px] text-[14px] font-bold text-ink shadow-1 active:scale-[0.98]"
         >
-          <Icon name="upload" size={16} /> 前往文件匣上傳
+          <Icon name="upload" size={16} />
+          <span className="truncate">上傳並連結到{targetName ? `「${targetName}」` : '這裡'}</span>
         </button>
       </div>
     </Sheet>
+    {/* 放在 Sheet 外：面板有位移動畫，fixed 子層放裡面會跟著位移 */}
+    {uploadOpen && (
+        <UploadSheet
+          tripId={tripId}
+          defaultCategory={DEFAULT_CATEGORY[targetKind]}
+          stacked
+          heading={targetName ? `上傳並連結到「${targetName}」` : '上傳並連結'}
+          onUploaded={(doc, _cached, cacheFailed) => {
+            setUploadOpen(false)
+            setDocs((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)])
+            void linkNew(doc, cacheFailed)
+          }}
+          onClose={() => setUploadOpen(false)}
+        />
+      )}
+    </>
   )
+}
+
+const DEFAULT_CATEGORY: Record<DocLinkSheetProps['targetKind'], DocumentCategory> = {
+  lodging: 'lodging',
+  transport: 'flight',
+  item: 'other',
 }

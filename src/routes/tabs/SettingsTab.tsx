@@ -13,7 +13,7 @@ type Section = 'menu' | 'trip' | 'lists'
 
 const ROWS: { key: Exclude<Section, 'menu'>; label: string; sub: string; icon: IconName }[] = [
   { key: 'trip', label: '旅程設定', sub: '名稱、目的地、日期、邀請碼', icon: 'bag' },
-  { key: 'lists', label: '書籤', sub: '書籤分組的名稱、圖示與顏色', icon: 'bookmark' },
+  { key: 'lists', label: '書籤', sub: '管理書籤的 #標籤', icon: 'bookmark' },
 ]
 const TITLES: Record<Exclude<Section, 'menu'>, string> = {
   trip: '旅程設定',

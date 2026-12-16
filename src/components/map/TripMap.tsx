@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AdvancedMarker,
   AdvancedMarkerAnchorPoint,
@@ -11,13 +11,8 @@ import { displayName } from '../../lib/itinerary'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
 import { fetchPoiDetails, type PoiDetails } from '../../lib/places'
-import {
-  DEFAULT_LIST_COLOR,
-  DEFAULT_LIST_ICON,
-  mixHex,
-  readableOn,
-  safeListIcon,
-} from '../../lib/bookmarkLists'
+import { deepenForContrast, mixHex } from '../../lib/bookmarkLists'
+import { badgeKeyOf, badgeOf } from '../../lib/placeCategory'
 import Icon, { type IconName } from '../Icon'
 import MapCircle from './MapCircle'
 import DayRoutes, { type RouteStop } from './DayRoutes'
@@ -25,7 +20,6 @@ import DayRoutes, { type RouteStop } from './DayRoutes'
 interface TripMapProps {
   dayItems: Item[] // 當天 scheduled（point + area），已依 order_index 排序
   bookmarks: Item[] // status=bookmark（跨天都顯示）
-  listMetaByName: Map<string, { icon: string; color: string }> // 清單名 → icon/顏色（書籤 marker 用）
   transportByPair: Map<string, Transport> // 相鄰段交通（畫真實路線用），key `${fromId}|${toId}`
   selectedItemId: string | null
   showRoute: boolean
@@ -49,7 +43,6 @@ const DEFAULT_ZOOM = 9
 export default function TripMap({
   dayItems,
   bookmarks,
-  listMetaByName,
   transportByPair,
   selectedItemId,
   showRoute,
@@ -69,6 +62,33 @@ export default function TripMap({
   const areas = useMemo(() => dayItems.filter((i) => i.type === 'area'), [dayItems])
   // 編號只算定點，依 order_index 順序給 1,2,3…（區域不給編號）
   const numberOf = useMemo(() => new Map(points.map((p, i) => [p.id, i + 1])), [points])
+  // 標記在畫面上疊在一起時，編號也會疊成一團：同一天重複排同一地點（住宿早出晚歸），
+  // 或兩家店只隔幾十公尺、縮小地圖後擠成一點。依「目前縮放下的畫面距離」分組，
+  // 組內各點的編號沿圓周錯開（使用者 2026-12-16）。只比座標相同會漏掉後者，實測就是漏在這裡
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM)
+  const stackSlotOf = useMemo(() => {
+    const scale = 256 * 2 ** zoom
+    const toPx = (lat: number, lng: number) => {
+      const s = Math.sin((lat * Math.PI) / 180)
+      return {
+        x: ((lng + 180) / 360) * scale,
+        y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale,
+      }
+    }
+    // 標記直徑 34px：圓心距離小於這個值就算疊住
+    const NEAR_PX = 34
+    const groups: { x: number; y: number; ids: string[] }[] = []
+    for (const p of points) {
+      if (p.lat == null || p.lng == null) continue
+      const { x, y } = toPx(p.lat, p.lng)
+      const g = groups.find((gr) => Math.hypot(gr.x - x, gr.y - y) < NEAR_PX)
+      if (g) g.ids.push(p.id)
+      else groups.push({ x, y, ids: [p.id] })
+    }
+    const slots = new Map<string, { index: number; count: number }>()
+    for (const { ids } of groups) ids.forEach((id, index) => slots.set(id, { index, count: ids.length }))
+    return slots
+  }, [points, zoom])
   // 路線停靠點：當天所有項目（含區域圓心）依序、且有座標者——交通段對應相鄰兩項目
   const stops = useMemo<RouteStop[]>(
     () =>
@@ -121,6 +141,7 @@ export default function TripMap({
       }}
     >
       {onBoundsChanged && <BoundsReporter onChange={onBoundsChanged} />}
+      <ZoomReporter onChange={setZoom} />
       <FitBounds coords={fit.coords} singleZoom={fit.singleZoom} />
       <DayRoutes stops={stops} transportByPair={transportByPair} visible={showRoute} />
 
@@ -152,7 +173,7 @@ export default function TripMap({
       {/* 書籤（未排入）：清單色調淡的圓圈＋清單圖示 */}
       {bookmarks.map((b) => {
         if (b.lat == null || b.lng == null) return null
-        const { icon, color } = listStyleOf(b, listMetaByName)
+        const { icon, color } = markerStyleOf(b)
         return (
           <AdvancedMarker
             key={b.id}
@@ -175,7 +196,7 @@ export default function TripMap({
       {/* 定點（已排入當天）：清單色調深的圓圈＋清單圖示，編號放右上 */}
       {points.map((p) => {
         if (p.lat == null || p.lng == null) return null
-        const { icon, color } = listStyleOf(p, listMetaByName)
+        const { icon, color } = markerStyleOf(p)
         return (
           <AdvancedMarker
             key={p.id}
@@ -189,6 +210,7 @@ export default function TripMap({
               color={color}
               scheduled
               n={numberOf.get(p.id) ?? 0}
+              slot={stackSlotOf.get(p.id)}
               selected={selectedItemId === p.id}
               dim={!!selectedItemId && selectedItemId !== p.id}
             />
@@ -260,6 +282,22 @@ function MyLocationDot() {
   )
 }
 
+// reuseMaps 會沿用舊地圖實例：重開時縮放沒變就不會觸發 zoom_changed，所以掛上時先讀一次現值
+function ZoomReporter({ onChange }: { onChange: (zoom: number) => void }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map) return
+    const report = () => {
+      const z = map.getZoom()
+      if (z != null) onChange(z)
+    }
+    report()
+    const listener = map.addListener('zoom_changed', report)
+    return () => listener.remove()
+  }, [map, onChange])
+  return null
+}
+
 function BoundsReporter({ onChange }: { onChange: (b: google.maps.LatLngBoundsLiteral) => void }) {
   const map = useMap()
   const cbRef = useRef(onChange)
@@ -275,26 +313,20 @@ function BoundsReporter({ onChange }: { onChange: (b: google.maps.LatLngBoundsLi
   return null
 }
 
-// 取 tags 第一個有 metadata 的清單決定 icon/顏色，無則回退預設——書籤與已排入定點共用同一規則，
-// 地點排入當天後仍看得出原本屬於哪個清單
-function listStyleOf(
-  item: Item,
-  listMetaByName: Map<string, { icon: string; color: string }>,
-): { icon: IconName; color: string } {
-  for (const tag of item.tags) {
-    const m = listMetaByName.get(tag)
-    if (m) return { icon: safeListIcon(m.icon), color: m.color }
-  }
-  return { icon: DEFAULT_LIST_ICON, color: DEFAULT_LIST_COLOR }
+// 標記圖示與顏色依地點類型（2026-12-16 定案，比照 Google 地圖）；書籤分組只在列表使用
+function markerStyleOf(item: Item): { icon: IconName; color: string } {
+  const { icon, color } = badgeOf(badgeKeyOf(item))
+  return { icon, color }
 }
 
-// Google 地圖式圓圈 marker：已排入用清單色加深、未排入（書籤）調淡，以深淺區分而不另換色系。
+// Google 地圖式圓圈 marker：已排入＝類型色實心＋白圖示；未排入（書籤）＝淡底＋同色系深色圖示。
 // 圖示一律實心：Icon 預設對 heart/star 走空心線稿，縮在小圓裡只剩一圈細線。
 function CircleMarker({
   icon,
   color,
   scheduled,
   n,
+  slot,
   selected,
   dim,
 }: {
@@ -302,17 +334,33 @@ function CircleMarker({
   color: string
   scheduled: boolean
   n?: number
+  slot?: { index: number; count: number }
   selected: boolean
   dim: boolean
 }) {
   const base = scheduled ? 34 : 28
   const size = selected ? base + 6 : base
-  // 在 JS 算出實際底色，才能依對比選白色或深墨圖示；顏色不是 #rrggbb 時退回 CSS 混色＋白圖示
-  const mixed = scheduled ? mixHex(color, '#000000', 0.85) : mixHex(color, '#ffffff', 0.72)
-  const bg =
-    mixed ??
-    (scheduled ? `color-mix(in srgb, ${color} 85%, #000)` : `color-mix(in srgb, ${color} 72%, #fff)`)
-  const fg = mixed ? readableOn(mixed) : '#fff'
+  // 編號位置：單獨一點維持原本的右上角。疊在同座標的多點改沿圓周排：從右上（順時針 45°）起每顆再轉 55°，
+  // 距圓心＝半徑＋9，讓編號整顆落在圓外——否則疊在上層的那個圓會把下層的編號蓋掉半邊。
+  // 55° 時相鄰兩顆圓心相距 24px（標記 34px）／26.7px（選取放大 40px），大於編號寬（18px，兩位數約 22px）
+  const badgePos: React.CSSProperties =
+    slot && slot.count > 1
+      ? (() => {
+          const deg = 45 + slot.index * 55
+          const rad = (deg * Math.PI) / 180
+          const d = size / 2 + 9
+          return {
+            left: size / 2 + d * Math.sin(rad),
+            top: size / 2 - d * Math.cos(rad),
+            transform: 'translate(-50%, -50%)',
+          }
+        })()
+      : { top: -5, left: size - 9 }
+  // 不再改用黑色圖示（使用者覺得醜）：已排入固定白圖示，底色加深到對比 ≥3∶1；
+  // 未排入淡底，圖示取類型色加深到對淡底 ≥3∶1。兩者都保留類型色相。
+  const light = mixHex(color, '#ffffff', 0.28) ?? '#ffffff'
+  const bg = scheduled ? deepenForContrast(color, '#ffffff') : light
+  const fg = scheduled ? '#ffffff' : deepenForContrast(color, light)
   return (
     <div
       style={{
@@ -346,8 +394,7 @@ function CircleMarker({
         <span
           style={{
             position: 'absolute',
-            top: -5,
-            left: size - 9,
+            ...badgePos,
             minWidth: 18,
             height: 18,
             padding: '0 4px',

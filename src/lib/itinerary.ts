@@ -109,8 +109,9 @@ export interface AddItemInput {
   stay_minutes?: number | null
   time_slot?: string | null
   radius_m?: number | null
-  is_bookmarked?: boolean // 省略時：status='bookmark' 自動為 true，其餘 false
+  is_bookmarked?: boolean // 省略時：非住宿項目一律 true（已排入＝在書籤），住宿項目 false
   tags?: string[]
+  place_category?: string | null // 地點類型（lib/placeCategory）；null＝待背景辨識
   timezone?: string | null // 省略時：有座標則自動由 tz-lookup 推得
   alias?: string | null // 自定義別名（功能 1）
   lodging_id?: string | null // 住宿自動產生的項目掛在此 lodging（住宿管理）
@@ -173,9 +174,10 @@ export async function addItem(input: AddItemInput): Promise<Item> {
       stay_minutes: input.stay_minutes ?? null,
       time_slot: input.time_slot ?? null,
       radius_m: input.radius_m ?? null,
-      // 加書籤（status='bookmark'）預設視為已收藏，除非呼叫端明確指定
-      is_bookmarked: input.is_bookmarked ?? input.status === 'bookmark',
+      // 已加入的地點一律也在書籤（2026-12 定案）；住宿項目除外，否則同一間飯店會在書籤重複出現
+      is_bookmarked: input.is_bookmarked ?? input.lodging_id == null,
       tags: input.tags ?? [],
+      place_category: input.place_category ?? null,
       // 有座標就自動推時區（功能 5）；通知/換算用
       timezone: input.timezone ?? tzForCoords(input.lat, input.lng),
       alias: input.alias ?? null,
@@ -208,6 +210,7 @@ export type ItemPatch = Partial<
     | 'photo_url'
     | 'opening_hours'
     | 'hours_fetched_at'
+    | 'place_category'
   >
 >
 
@@ -289,8 +292,8 @@ export async function duplicateItem(source: Item): Promise<Item> {
     photo_url: source.photo_url,
     time_slot: source.time_slot,
     radius_m: source.radius_m,
-    is_bookmarked: source.is_bookmarked,
     tags: source.tags,
+    place_category: source.place_category,
     timezone: source.timezone,
     lodging_id: source.lodging_id,
     lodging_auto: false,
@@ -298,8 +301,6 @@ export async function duplicateItem(source: Item): Promise<Item> {
   })
 }
 
-// 從書籤列表移除（功能 2）：已排入某天 → 只清收藏旗標（保留行程安排）；
-// 純書籤（未排入）→ 整筆刪除。回傳更新後的 item，或 null（已刪除）。
 // 移出當天、留在書籤：比照旅程縮短時的退回書籤（tripDates），不刪資料
 export async function unscheduleToBookmark(itemId: string): Promise<Item> {
   const { data, error } = await supabase
@@ -312,12 +313,22 @@ export async function unscheduleToBookmark(itemId: string): Promise<Item> {
   return data as Item
 }
 
-export async function removeFromBookmarks(item: Item): Promise<Item | null> {
+// 已排入某天者不可單獨移出書籤（2026-12 定案：已排入＝在書籤）。UI 會先擋下並提示，這裡是最後防線。
+export async function removeFromBookmarks(item: Item): Promise<void> {
   if (item.day_id != null) {
-    return await updateItem(item.id, { is_bookmarked: false })
+    throw new Error(`「${displayName(item)}」還排在行程中，請先在行程「移出這天」再刪除`)
   }
-  await removeItem(item.id)
-  return null
+  // 前端資料可能過時（旅伴剛排進行程）：刪除條件也限定「目前未排入」，沒刪到就告知原因而非默默成功
+  const { data, error } = await supabase
+    .from('items')
+    .delete()
+    .eq('id', item.id)
+    .is('day_id', null)
+    .select('id')
+  if (error) throw error
+  if (!data || data.length === 0) {
+    throw new Error(`「${displayName(item)}」剛被排進行程或已不存在，沒有刪除。請重新整理後再確認`)
+  }
 }
 
 // 「同一地點」門檻：約 30 公尺（緯度 1 度 ≈ 111km）。兩個都無 google_place_id 的點才用座標比，

@@ -993,3 +993,87 @@ begin
   drop table packing_items;
   drop table packing_categories;
 end $$;
+
+-- ============================================================
+-- 10. 書籤整併＋地點類型（2026-12；冪等可重跑）
+--   ① 已排入行程的地點一律也在書籤（住宿項目除外，免得同一間飯店重複）。
+--      新建項目由前端 addItem 預設 is_bookmarked=true，這裡只補舊資料。
+--   ② place_category：Google primaryType 對照出的類型（airport/station/food/cafe/sight/
+--      shopping/lodging/other，見前端 lib/placeCategory）；null＝尚未辨識，由地圖分頁背景補抓。
+-- ============================================================
+alter table items add column if not exists place_category text;
+
+update items set is_bookmarked = true
+where day_id is not null and lodging_id is null and is_bookmarked = false;
+
+update items set place_category = 'lodging'
+where lodging_id is not null and place_category is null;
+
+-- ============================================================
+-- 11. 清單拆行／併行改單一交易（2026-12；冪等可重跑）
+--   原本前端分兩步寫（拆行：改原列→新增下一列；併行：刪本列→改上一列），
+--   第二步失敗時重讀只剩一半的字。改成一個函式內完成，要嘛全成、要嘛全不變。
+--   security invoker：沿用 checklist_items 的 RLS（限該趟成員）。
+-- ============================================================
+create or replace function split_checklist_item(
+  p_item uuid, p_before text, p_new_id uuid, p_after text, p_indent int
+)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_list uuid;
+  v_trip uuid;
+  v_pos int;
+begin
+  -- 重試時新列已存在（上次其實成功、只是回應沒收到）→ 只校正原列文字，不再插一列
+  if exists (select 1 from checklist_items where id = p_new_id) then
+    update checklist_items set text = p_before where id = p_item;
+    return;
+  end if;
+
+  select checklist_id, trip_id into v_list, v_trip from checklist_items where id = p_item;
+  if v_list is null then
+    raise exception '這一列已不存在，無法換行';
+  end if;
+
+  -- 依目前順序重新編號，原列之後的全部往後挪一格，新列插在原列正後方
+  with ordered as (
+    select id, (row_number() over (order by sort_order, created_at, id))::int - 1 as pos
+    from checklist_items where checklist_id = v_list
+  )
+  select pos into v_pos from ordered where id = p_item;
+
+  with ordered as (
+    select id, (row_number() over (order by sort_order, created_at, id))::int - 1 as pos
+    from checklist_items where checklist_id = v_list
+  )
+  update checklist_items c
+  set sort_order = case when o.pos > v_pos then o.pos + 1 else o.pos end
+  from ordered o where c.id = o.id;
+
+  update checklist_items set text = p_before where id = p_item;
+
+  insert into checklist_items (id, checklist_id, trip_id, kind, text, indent, sort_order)
+  values (p_new_id, v_list, v_trip, 'item', p_after, p_indent, v_pos + 1);
+end $$;
+
+create or replace function merge_checklist_item(p_item uuid, p_prev uuid, p_merged text)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update checklist_items set text = p_merged where id = p_prev;
+  if not found then
+    raise exception '上一列已不存在，無法合併';
+  end if;
+  -- 本列已不在（重試、或對方先刪了）不算錯：合併後的字已寫進上一列
+  delete from checklist_items where id = p_item;
+end $$;
+
+grant execute on function split_checklist_item(uuid, text, uuid, text, int) to authenticated;
+grant execute on function merge_checklist_item(uuid, uuid, text) to authenticated;

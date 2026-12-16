@@ -35,6 +35,13 @@ export function setDraft(key: string, value: string) {
   emit()
 }
 
+// 多步寫入失敗、要把整段原文放回草稿時用：同時告訴元件伺服器上實際是哪個值，
+// 否則它會拿畫面上剛樂觀改過的字當「已存」，「改回已存」就回到錯的版本
+export function restoreDraft(key: string, value: string, savedValue: string) {
+  confirmed.set(key, savedValue)
+  setDraft(key, value)
+}
+
 export function getConfirmed(key: string): string | null {
   return confirmed.get(key) ?? null
 }

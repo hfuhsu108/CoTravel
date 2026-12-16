@@ -15,6 +15,8 @@ interface NoteViewerProps {
   onClose: () => void
   onSaved?: (doc: Document) => void // 省略＝純檢視（不顯示編輯）
   onDelete?: () => Promise<void> // 省略＝純檢視（不顯示刪除）
+  // 編輯到一半斷線：字留在框裡、只停用儲存，連線後可再存（Codex 2026-12-16）
+  canWrite?: boolean
 }
 
 // 備忘錄檢視/編輯（功能 6）：react-markdown + remark-gfm 渲染（不開放 raw HTML，防 XSS）。
@@ -31,7 +33,7 @@ const proseClass =
   '[&_blockquote]:my-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_blockquote]:text-ink-3 ' +
   '[&_hr]:my-3 [&_hr]:border-line [&_table]:my-2 [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1'
 
-export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteViewerProps) {
+export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite = true }: NoteViewerProps) {
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [title, setTitle] = useState(doc.file_name)
   const [content, setContent] = useState(doc.content ?? '')
@@ -149,8 +151,13 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete }: NoteView
               />
               <p className="mt-2 text-[12px] text-ink-3">支援 Markdown：# 標題、- 清單、**粗體**、[連結]()。</p>
             </div>
+            {!canWrite && (
+              <p role="status" className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+                已離線，內容仍在，連線後可儲存。
+              </p>
+            )}
             <div className="flex gap-2 pt-3">
-              <Button variant="primary" block disabled={busy} onClick={handleSave}>
+              <Button variant="primary" block disabled={busy || !canWrite} onClick={handleSave}>
                 <Icon name="check" size={17} /> {busy ? '儲存中…' : '儲存'}
               </Button>
               <Button

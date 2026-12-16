@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useOverlayKeys } from '../../../lib/useOverlayKeys'
 import { useParams } from 'react-router-dom'
 import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import type { Document, Item, TransitStep, Transport, TransportMode } from '../../../lib/types'
@@ -293,13 +294,25 @@ export default function TransitDetail({
     window.open(`https://www.google.com/maps/dir/?${params.toString()}`, '_blank', 'noopener,noreferrer')
   }
 
+  // 焦點與 Esc 比照書籤詳情：Tab 不跑到背後的行程、Esc 關閉、關閉後焦點回入口（Codex 2026-12-16）
+  const rootRef = useRef<HTMLDivElement>(null)
+  useOverlayKeys(rootRef, onClose)
+  const dialogProps = {
+    ref: rootRef,
+    'data-sheet-dialog': '',
+    role: 'dialog',
+    'aria-modal': true,
+    'aria-label': '交通詳情',
+    tabIndex: -1,
+  } as const
+
   const km = stats ? (stats.distance_m / 1000).toFixed(1) : null
   const departBasis = departAt && departTz ? formatInstantZh(departAt, departTz) : null
 
   // 航班段（功能 5）：唯讀，導向文件→機票編輯（避免與機票分頁兩處編輯衝突）
   if (transport?.mode === 'flight') {
     return (
-      <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
+      <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
         <div className="relative h-[200px] flex-none">
           <MiniRouteMap />
           <button
@@ -369,7 +382,7 @@ export default function TransitDetail({
   }
 
   return (
-    <div className="absolute inset-0 z-[72] flex flex-col bg-bg animate-slideleft">
+    <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
       {/* hero：真實路線預覽地圖 + 返回（功能 4） */}
       <div className="relative h-[200px] flex-none">
         <RoutePreviewMap

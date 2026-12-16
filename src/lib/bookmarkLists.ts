@@ -1,11 +1,16 @@
 // 書籤分組 metadata（功能擴充）：分組本體仍是 items.tags 的「名稱」（保留一個地點多分組與
 // 既有改名/合併邏輯）；本表以 (trip_id, name) 為鍵掛 icon/顏色，供地圖 marker 顯示。
-// 命名：地圖端一律稱「書籤」/「書籤分組」，「清單」一詞留給 checklists 那個功能。
+// 命名：地圖端一律稱「書籤」/「標籤」（2026-12-16 起介面不再叫「分組」），「清單」一詞留給 checklists。
 // 改名/刪除時連同 items 的 tag 一起改（重用 lists.ts 的 tag 變更）。
 import { supabase } from './supabase'
 import type { BookmarkList } from './types'
 import type { IconName } from '../components/Icon'
 import { deleteTagAcrossTrip, renameTagAcrossTrip } from './lists'
+
+// 標籤在畫面上一律寫成「#名稱」；# 只是顯示用，資料仍存不含 # 的名稱
+export const tagLabel = (t: string) => `#${t}`
+// 使用者常會自己打 #：輸入時去掉開頭的 #，免得存成「#美食」再顯示成「##美食」
+export const normalizeTag = (raw: string) => raw.trim().replace(/^[#＃]+/, '').trim()
 
 // 清單可選 icon（Icon 集精選子集）與顏色色票（簡潔，不做全色盤）
 export const LIST_ICONS: IconName[] = [
@@ -170,6 +175,24 @@ export function readableOn(bg: string): string {
   const white: [number, number, number] = [255, 255, 255]
   const ink = parseHex(INK) as [number, number, number]
   return contrast(c, white) >= contrast(c, ink) ? '#fff' : INK
+}
+
+// 把 color 逐步混黑，直到與 against 的對比達 min（圖示屬圖形物件，WCAG 1.4.11 標準 3∶1）。
+// 用途：地圖標記固定白圖示時加深底色、淡底時加深圖示色——保留色相，不退成黑色。
+export function deepenForContrast(color: string, against: string, min = 3): string {
+  const b = parseHex(against)
+  let cur = parseHex(color)
+  if (!cur || !b) return color
+  for (let i = 0; i < 20 && contrast(cur, b) < min; i++) {
+    cur = cur.map((v) => v * 0.92) as [number, number, number]
+  }
+  return toHex(cur)
+}
+
+export function contrastRatio(a: string, b: string): number | null {
+  const x = parseHex(a)
+  const y = parseHex(b)
+  return x && y ? contrast(x, y) : null
 }
 
 // 預設比照 Google 地圖「儲存」的書籤形；heart 仍留在 LIST_ICONS，既有分組選了 heart 的照舊顯示

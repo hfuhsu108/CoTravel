@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   DndContext,
   MouseSensor,
@@ -13,14 +13,18 @@ import { CSS } from '@dnd-kit/utilities'
 import type { Checklist, ChecklistItem } from '../../lib/types'
 import {
   insertChecklistItemAt,
+  mergeChecklistItem,
   removeCheckedItems,
   removeChecklistItem,
   renameChecklist,
   reorderChecklistItems,
+  restoreChecklistItem,
   setChecklistFlags,
+  splitChecklistItem,
   uncheckAllItems,
   updateChecklistItem,
 } from '../../lib/checklists'
+import UndoBar from '../ui/UndoBar'
 import { errMessage } from '../../lib/errMessage'
 import { cardBackground } from '../../lib/cardColors'
 import { useDebouncedSave } from '../../lib/useDebouncedSave'
@@ -31,6 +35,7 @@ import {
   getConfirmed,
   getDraft,
   isSaving,
+  restoreDraft,
   saveWithDraft,
   setDraft as setDraftStore, // Row 內 setDraft 是輸入框 state，故取別名
   useDraftsVersion,
@@ -194,7 +199,7 @@ export default function ChecklistDetail({
 
   // Enter：游標處切開，後半段成為下一列。id 由前端產生，樂觀插入的列從一開始就是最終 id，
   // React key 不會變 → 剛開的那一列不會 remount，游標與正在打的字都留得住。
-  async function handleEnter(item: ChecklistItem, caret: number, draft: string) {
+  async function handleEnter(item: ChecklistItem, caret: number, draft: string, savedText: string) {
     const before = draft.slice(0, caret)
     const after = draft.slice(caret)
     const idx = items.findIndex((i) => i.id === item.id)
@@ -221,24 +226,35 @@ export default function ChecklistDetail({
     )
     setFocusReq({ id: newId, caret: 0 })
     onEdited()
+    const key = itemDraftKey(item.id)
     try {
-      if (before !== item.text) await updateChecklistItem(item.id, { text: before })
-      await insertChecklistItemAt(list, items, insertAt, {
-        id: newId,
-        text: after,
-        indent: optimistic.indent,
-      })
+      // 排進原列的寫入佇列：先前還在送的那筆打字存檔一定先落地，不會晚到蓋掉拆行結果
+      await saveWithDraft(key, before, () =>
+        splitChecklistItem({ itemId: item.id, before, newId, after, indent: optimistic.indent }),
+      )
     } catch (e) {
-      setError(errMessage(e))
+      // 交易沒成立＝伺服器上原列沒變、新列不存在。拿掉新列，把整段原文（含等待時在新列打的字）
+      // 放回原列草稿，那一列會出現「尚未儲存　重試／改回已存」，字不會不見
+      const newKey = itemDraftKey(newId)
+      const full = before + (getDraft(newKey) ?? after)
+      clearDraft(newKey)
+      onItemsChange((prev) =>
+        prev.filter((p) => p.id !== newId).map((p) => (p.id === item.id ? { ...p, text: full } : p)),
+      )
+      restoreDraft(key, full, getConfirmed(key) ?? savedText)
+      setFocusReq({ id: item.id, caret })
+      setError(errMessage(e), key)
     }
   }
 
   // 行首 Backspace：空列就刪掉並回到上一列末端；有字就把字併回上一列
-  async function handleMergeBack(item: ChecklistItem, draft: string) {
+  async function handleMergeBack(item: ChecklistItem, draft: string, savedText: string) {
     const idx = items.findIndex((i) => i.id === item.id)
     if (idx <= 0) return
     const prev = items[idx - 1]
     const merged = prev.text + draft
+    const prevKey = itemDraftKey(prev.id)
+    const prevDraftBefore = getDraft(prevKey)
     onItemsChange((p) =>
       p
         .filter((x) => x.id !== item.id)
@@ -247,11 +263,21 @@ export default function ChecklistDetail({
     setFocusReq({ id: prev.id, caret: prev.text.length })
     onEdited()
     try {
-      await removeChecklistItem(item.id)
-      if (merged !== prev.text) await updateChecklistItem(prev.id, { text: merged })
+      await saveWithDraft(prevKey, merged, () => mergeChecklistItem(item.id, prev.id, merged))
+      clearDraft(itemDraftKey(item.id))
     } catch (e) {
-      // 列已在本地移除、回滾會讓游標再跳一次，改以錯誤訊息告知；下次 refetch 會校正
-      setError(errMessage(e))
+      // 交易沒成立＝兩列在伺服器上都還是原樣：本列放回原位並保留它的字，上一列退回合併前
+      onItemsChange((p) =>
+        [
+          ...p.filter((x) => x.id !== item.id).map((x) => (x.id === prev.id ? { ...x, text: prev.text } : x)),
+          { ...item, text: draft },
+        ].sort((a, b) => a.sort_order - b.sort_order),
+      )
+      if (prevDraftBefore !== null) setDraftStore(prevKey, prevDraftBefore)
+      else if (getDraft(prevKey) === merged) clearDraft(prevKey)
+      if (draft !== savedText) restoreDraft(itemDraftKey(item.id), draft, savedText)
+      setFocusReq({ id: item.id, caret: 0 })
+      setError(errMessage(e), itemDraftKey(item.id))
     }
   }
 
@@ -291,11 +317,45 @@ export default function ChecklistDetail({
       await removeChecklistItem(item.id)
       // 刪除確定成功才清草稿：失敗時這列會回來，未存的字與重試入口要跟著回來
       clearDraft(itemDraftKey(item.id))
+      setUndoItem(item)
     } catch (e) {
       onItemsChange((prev) => [...prev, item].sort((a, b) => a.sort_order - b.sort_order))
       setError(errMessage(e))
     }
   }
+
+  // 刪除不彈確認框（連續整理時太煩），改成刪了先生效、底部給幾秒「復原」
+  const [undoItem, setUndoItem] = useState<ChecklistItem | null>(null)
+  const dismissUndo = useCallback(() => setUndoItem(null), [])
+  async function handleUndoRemove(item: ChecklistItem) {
+    setUndoItem(null)
+    onItemsChange((prev) =>
+      prev.some((p) => p.id === item.id)
+        ? prev
+        : [...prev, item].sort((a, b) => a.sort_order - b.sort_order),
+    )
+    try {
+      await restoreChecklistItem(item)
+      onEdited()
+    } catch (e) {
+      onItemsChange((prev) => prev.filter((p) => p.id !== item.id))
+      setError(errMessage(e))
+    }
+  }
+
+  // 更多選項：Esc 關閉並把焦點還給「更多選項」鈕（比照其他浮層）
+  const moreBtnRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!menuOpen) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setMenuOpen(false)
+      moreBtnRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [menuOpen])
 
   async function handleAddAtEnd() {
     const newId = crypto.randomUUID()
@@ -396,7 +456,7 @@ export default function ChecklistDetail({
   }
 
   return (
-    <div className="flex h-full flex-col" style={{ background: bg }}>
+    <div className="relative flex h-full flex-col" style={{ background: bg }}>
       {/* 頂列：返回 + 完成度。標題改在內容區第一行（同 Keep），長清單捲動時會一起捲走。 */}
       <div className="flex flex-none items-center gap-2 px-3 pb-1 pt-3">
         <button
@@ -472,6 +532,16 @@ export default function ChecklistDetail({
         </button>
       </div>
 
+      {undoItem && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[64px] z-40">
+          <UndoBar
+            message={`已移除「${undoItem.text || '空白項目'}」`}
+            onUndo={() => void handleUndoRemove(undoItem)}
+            onDismiss={dismissUndo}
+          />
+        </div>
+      )}
+
       {/* 底部工具列：上色、釘選、封存、更多 */}
       <div
         className="relative flex-none border-t border-[rgba(35,29,51,0.09)] px-3 py-2"
@@ -496,7 +566,12 @@ export default function ChecklistDetail({
             onClick={onArchive}
           />
           <div className="flex-1" />
-          <ToolButton icon="more" label="更多選項" onClick={() => setMenuOpen(true)} />
+          <ToolButton
+            icon="more"
+            label="更多選項"
+            btnRef={moreBtnRef}
+            onClick={() => setMenuOpen(true)}
+          />
         </div>
 
         {paletteOpen && (
@@ -572,14 +647,17 @@ function ToolButton({
   label,
   onClick,
   active,
+  btnRef,
 }: {
   icon: IconName
   label: string
   onClick: () => void
   active?: boolean
+  btnRef?: React.Ref<HTMLButtonElement>
 }) {
   return (
     <button
+      ref={btnRef}
       type="button"
       onClick={onClick}
       aria-label={label}
@@ -626,8 +704,8 @@ interface RowProps {
   onToggle: (item: ChecklistItem) => void
   onSaveText: (item: ChecklistItem, text: string, savedText: string) => void
   onDiscardText: (item: ChecklistItem, savedText: string) => void
-  onEnter: (item: ChecklistItem, caret: number, draft: string) => void
-  onMergeBack: (item: ChecklistItem, draft: string) => void
+  onEnter: (item: ChecklistItem, caret: number, draft: string, savedText: string) => void
+  onMergeBack: (item: ChecklistItem, draft: string, savedText: string) => void
   onIndent: (item: ChecklistItem, next: number) => void
   onKindToggle: (item: ChecklistItem) => void
   onRemove: (item: ChecklistItem) => void
@@ -689,7 +767,7 @@ function Row({
   nodeRef?: (node: HTMLElement | null) => void
   style?: React.CSSProperties
 }) {
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const key = itemDraftKey(item.id)
   useDraftsVersion()
   const stored = getDraft(key)
@@ -733,6 +811,15 @@ function Row({
 
   const heading = item.kind === 'heading'
 
+  // 長項目要能直接讀完（兩人的待辦常只差名字，藏在單行框右邊就分不出來）：
+  // 用 textarea 依內容長高；Enter 仍是開新列，所以內容本身不會有換行字元
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [draft])
+
   return (
     <div
       ref={nodeRef}
@@ -745,7 +832,8 @@ function Row({
           : undefined
       }
     >
-      <div className="flex items-center gap-[8px] py-[3px]">
+      {/* items-start：長項目換成多行時，勾選框與垃圾桶對齊第一行 */}
+      <div className="flex items-start gap-[8px] py-[3px]">
         {handle}
 
         {heading ? null : (
@@ -756,8 +844,9 @@ function Row({
             role="checkbox"
             aria-checked={item.is_checked}
             aria-label={item.text || '空白項目'}
-            // after 偽元素把觸控區撐到約 30×44，外觀維持 22px 方框
-            className={`relative flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[11px] after:content-[''] ${
+            // after 偽元素把觸控區撐到約 30×34，外觀維持 22px 方框。高度不可超過列高（約 40px）：
+            // 原本撐到 44px 會跨進下一列，點這列下緣勾到下一項（同垃圾桶，Codex 2026-12-16）
+            className={`relative mt-[6px] flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[6px] after:content-[''] ${
               item.is_checked
                 ? 'border-primary bg-primary text-white'
                 : 'border-line-strong bg-[rgba(255,255,255,0.55)]'
@@ -768,14 +857,18 @@ function Row({
           </button>
         )}
 
-        <input
+        <textarea
           ref={inputRef}
+          rows={1}
           value={draft}
           placeholder={heading ? '小標題' : ''}
+          aria-label={heading ? '小標題' : '清單項目'}
           onChange={(e) => {
-            setDraft(e.target.value)
-            setDraftStore(key, e.target.value)
-            schedule(e.target.value)
+            // 貼上多行文字時換行改成空白：一列就是一個項目，換列一律用 Enter
+            const v = e.target.value.replace(/\r?\n/g, ' ')
+            setDraft(v)
+            setDraftStore(key, v)
+            schedule(v)
           }}
           onFocus={() => setFocused(true)}
           onBlur={() => {
@@ -788,11 +881,12 @@ function Row({
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               e.preventDefault()
               const caret = e.currentTarget.selectionStart ?? draft.length
+              const saved = savedTextRef.current
               // 本列的新內容改由 onEnter 寫，排程中的舊值與草稿留著會把它蓋回去
               cancel()
               clearDraft(key)
               setDraft(draft.slice(0, caret))
-              onEnter(item, caret, draft)
+              onEnter(item, caret, draft, saved)
               return
             }
             if (
@@ -801,9 +895,10 @@ function Row({
               e.currentTarget.selectionEnd === 0
             ) {
               e.preventDefault()
+              const saved = savedTextRef.current
               cancel()
-              clearDraft(key)
-              onMergeBack(item, draft)
+              // 草稿等合併確定成功才清（失敗時本列要帶著字回來）
+              onMergeBack(item, draft, saved)
               return
             }
             if (e.key === 'Tab' && !heading) {
@@ -811,7 +906,7 @@ function Row({
               onIndent(item, e.shiftKey ? 0 : 1)
             }
           }}
-          className={`min-w-0 flex-1 bg-transparent py-[6px] outline-none ${
+          className={`min-w-0 flex-1 resize-none overflow-hidden bg-transparent py-[6px] leading-[1.5] outline-none ${
             heading
               ? 'text-[17px] font-extrabold text-ink placeholder:text-ink-4'
               : // 彩色卡底上 ink-3 對比不足 4.5，已完成改用 ink-2（勾選框已標示完成）
@@ -823,10 +918,11 @@ function Row({
           type="button"
           onClick={() => onRemove(item)}
           aria-label={`刪除 ${item.text || '這一列'}`}
-          // 負 margin 撐大觸控區（約 38×38）而不推動版面
-          className="-my-[8px] -mr-[8px] ml-[-4px] flex-none p-[12px] text-ink-4 active:text-danger"
+          // 觸控區約 38×34、不用垂直負 margin：原本 -my-[8px] 讓按鈕高過列高，點這列下緣會刪到下一項。
+          // 用垃圾桶＋ink-3：× 在其他頁是「關閉」，且 ink-4 在彩色卡底對比只有約 1.5∶1（Codex 2026-12-16）
+          className="-mr-[8px] ml-[-4px] flex-none px-[12px] py-[10px] text-ink-3 active:text-danger"
         >
-          <Icon name="x" size={14} />
+          <Icon name="trash" size={14} />
         </button>
       </div>
 

@@ -42,7 +42,7 @@ import {
   removeTransports,
   upsertTransport,
 } from '../../lib/transports'
-import { ensureListsExist, listBookmarkLists } from '../../lib/bookmarkLists'
+import { ensureListsExist, listBookmarkLists, tagLabel } from '../../lib/bookmarkLists'
 import { logActivity } from '../../lib/activity'
 import { tzForCoords, instantFromDayMinutes } from '../../lib/time'
 import { computeDaySchedule } from '../../lib/schedule'
@@ -62,6 +62,7 @@ import MapTopBar from '../../components/map/MapTopBar'
 import DayTabs from '../../components/map/DayTabs'
 import DaySidebar from '../../components/map/DaySidebar'
 import HoursSync from '../../components/map/HoursSync'
+import CategorySync from '../../components/map/CategorySync'
 import MarkerPopup from '../../components/map/MarkerPopup'
 import BookmarkListSheet from '../../components/map/BookmarkListSheet'
 import BookmarkDetailSheet from '../../components/map/BookmarkDetailSheet'
@@ -127,7 +128,8 @@ export default function MapTab() {
   const [poi, setPoi] = useState<PoiDetails | null>(null)
   // 功能 2：書籤（收藏）列表
   const [bookmarkOpen, setBookmarkOpen] = useState(false)
-  const [bookmarkDetailItem, setBookmarkDetailItem] = useState<Item | null>(null)
+  // 只存 id、每次從 items 取最新：存物件會在排入/改期後仍拿著舊日期，讓詳情誤判可刪（Codex 2026-12-16）
+  const [bookmarkDetailId, setBookmarkDetailId] = useState<string | null>(null)
   // 功能 2：加入書籤前的暫存地點（先選清單再 addItem，像 Google 地圖）
   const [pendingBookmark, setPendingBookmark] = useState<PickedPlace | null>(null)
   // 搜尋偏好範圍：開搜尋時 snapshot 當下地圖邊界，整個搜尋 session 固定（避免輸入到一半範圍跳動）
@@ -404,14 +406,6 @@ export default function MapTab() {
     for (const i of items) for (const t of i.tags) s.add(t)
     return [...s].sort((a, b) => a.localeCompare(b))
   }, [items])
-  // 清單名 → icon/顏色（書籤 marker 用）
-  const listMetaByName = useMemo(
-    () =>
-      new Map<string, { icon: string; color: string }>(
-        listMetas.map((l) => [l.name, { icon: l.icon, color: l.color }]),
-      ),
-    [listMetas],
-  )
 
   // 功能 3：地圖預設視野退路。當天無項目 → 旅程目的地座標；再無 → 整趟所有項目座標。
   const fallbackCenter = useMemo<google.maps.LatLngLiteral | null>(
@@ -429,6 +423,7 @@ export default function MapTab() {
     [items],
   )
   const detailItem = items.find((i) => i.id === detailItemId) ?? null
+  const bookmarkDetailItem = items.find((i) => i.id === bookmarkDetailId) ?? null
   const popupItem = items.find((i) => i.id === popupItemId) ?? null
 
   // 交通編輯：兩端項目 + 既有設定（由相鄰對推導）
@@ -542,6 +537,7 @@ export default function MapTab() {
         lng: place.lng,
         google_place_id: place.google_place_id,
         photo_url: place.photo_url,
+        place_category: place.place_category,
       })
       setItems((its) => [...its, newItem])
       logActivity(tripId, meId, 'item_add', `把「${place.name}」加到 ${dayLabelOf(currentDayId)}`)
@@ -561,6 +557,7 @@ export default function MapTab() {
       const patch: ItemPatch = { is_bookmarked: true, tags: mergedTags }
       // 既有點原本沒照片、而這次帶了照片 → 順手補上，書籤卡才有縮圖
       if (!existing.photo_url && place.photo_url) patch.photo_url = place.photo_url
+      if (!existing.place_category && place.place_category) patch.place_category = place.place_category
       const updated = await updateItem(existing.id, patch)
       setItems((its) => its.map((i) => (i.id === existing.id ? updated : i)))
       const where = updated.day_id ? `（已在 ${dayLabelOf(updated.day_id)}，仍保留行程）` : ''
@@ -576,11 +573,14 @@ export default function MapTab() {
         lng: place.lng,
         google_place_id: place.google_place_id,
         photo_url: place.photo_url,
+        place_category: place.place_category,
         is_bookmarked: true,
         tags: lists,
       })
       setItems((its) => [...its, newItem])
-      logActivity(tripId, meId, 'item_add', `把「${place.name}」加進書籤（${lists.join('、')}）`)
+      // 標籤可為空：沒選就不附括號，免得通知出現「（）」
+      const tagText = lists.length > 0 ? `（${lists.map(tagLabel).join(' ')}）` : ''
+      logActivity(tripId, meId, 'item_add', `把「${place.name}」加進書籤${tagText}`)
     }
     // 新清單名補建 metadata 列（best-effort：失敗不影響書籤本身）
     try {
@@ -603,6 +603,7 @@ export default function MapTab() {
         lng: poi.lng,
         google_place_id: poi.google_place_id,
         photo_url: poi.photo_url,
+        place_category: poi.place_category,
       })
       setPoi(null)
       return
@@ -617,6 +618,7 @@ export default function MapTab() {
       lng: poi.lng,
       google_place_id: poi.google_place_id,
       photo_url: poi.photo_url,
+      place_category: poi.place_category,
     })
     setItems((its) => [...its, newItem])
     logActivity(tripId, meId, 'item_add', `把「${poi.name}」加到 ${dayLabelOf(currentDayId)}`)
@@ -653,21 +655,20 @@ export default function MapTab() {
     }
   }
 
-  // 功能 2：從書籤列表移除。已排入某天 → 只清收藏旗標（保留行程）；純書籤 → 整筆刪。
+  // 從書籤刪除：只允許未排入者（整筆刪）；已排入者 UI 先擋，removeFromBookmarks 也會 throw
   async function handleRemoveBookmark(item: Item) {
     try {
-      const updated = await removeFromBookmarks(item)
-      if (updated) {
-        setItems((its) => its.map((i) => (i.id === item.id ? updated : i)))
-        logActivity(tripId, meId, 'item_remove', `把「${item.name}」移出書籤`)
-      } else {
-        setItems((its) => its.filter((i) => i.id !== item.id))
-        setCandidates((cs) => cs.filter((c) => c.item_id !== item.id))
-        setTransports((ts) => ts.filter((t) => t.from_item_id !== item.id && t.to_item_id !== item.id))
-        logActivity(tripId, meId, 'item_remove', `移除了書籤「${item.name}」`)
-      }
+      await removeFromBookmarks(item)
+      setItems((its) => its.filter((i) => i.id !== item.id))
+      setCandidates((cs) => cs.filter((c) => c.item_id !== item.id))
+      setTransports((ts) => ts.filter((t) => t.from_item_id !== item.id && t.to_item_id !== item.id))
+      logActivity(tripId, meId, 'item_remove', `移除了書籤「${item.name}」`)
     } catch (e) {
       setError(errMessage(e))
+      // 沒刪成多半是對方剛把它排進行程：重抓一次，畫面上的舊垃圾桶就會換成「查看當天」
+      listItems(tripId)
+        .then(setItems)
+        .catch((re) => console.warn('[MapTab] 刪除失敗後重抓項目失敗', re))
       throw e
     }
   }
@@ -936,6 +937,10 @@ export default function MapTab() {
           items={dayItems}
           onUpdated={(u) => setItems((its) => its.map((i) => (i.id === u.id ? u : i)))}
         />
+        <CategorySync
+          items={items}
+          onUpdated={(u) => setItems((its) => its.map((i) => (i.id === u.id ? u : i)))}
+        />
         {/* DnD 同時包住 DayTabs（放置目標）與 DaySidebar（拖拉來源），故置於雙欄之上 */}
         <DndContext
           sensors={sensors}
@@ -953,7 +958,6 @@ export default function MapTab() {
             <TripMap
               dayItems={dayItems}
               bookmarks={bookmarks}
-              listMetaByName={listMetaByName}
               transportByPair={transportByPair}
               selectedItemId={selectedItemId}
               showRoute={showRoute}
@@ -1078,6 +1082,15 @@ export default function MapTab() {
               >
                 <Icon name="search" size={19} className="text-ink-3" />
                 <span className="text-[14.5px] font-semibold text-ink-3">搜尋景點…</span>
+              </button>
+              {/* 收合看地圖找路時最常要翻書籤：入口不隨行程面板一起消失（Codex 2026-12-16） */}
+              <button
+                type="button"
+                onClick={() => setBookmarkOpen(true)}
+                aria-label={`書籤（${bookmarkList.length}）`}
+                className="flex w-[50px] items-center justify-center rounded-lg bg-surface text-pink-deep shadow-3 active:scale-95"
+              >
+                <Icon name="bookmark" size={19} fill />
               </button>
               <button
                 type="button"
@@ -1206,7 +1219,15 @@ export default function MapTab() {
               setBookmarkOpen(false)
               openSearch({ mode: 'add' })
             }}
-            onOpenDetail={(item) => setBookmarkDetailItem(item)}
+            candidateCountOf={(id) => candidates.filter((c) => c.item_id === id).length}
+            onOpenDetail={(item) => setBookmarkDetailId(item.id)}
+            onViewDay={(item) => {
+              if (!item.day_id) return
+              setBookmarkOpen(false)
+              setCurrentDayId(item.day_id)
+              setSelectedItemId(item.id)
+              setCollapsed(false)
+            }}
             onScheduleToDay={(item, dayId) => handleMoveDay(item.id, dayId)}
             onRemove={handleRemoveBookmark}
             onUpdateTags={(item, tags) => handleUpdateItem(item.id, { tags })}
@@ -1221,17 +1242,13 @@ export default function MapTab() {
             viewingDayId={currentDayId}
             members={trip.members}
             meId={meId}
-            onClose={() => setBookmarkDetailItem(null)}
-            onUpdate={async (patch) => {
-              await handleUpdateItem(bookmarkDetailItem.id, patch)
-              setBookmarkDetailItem((prev) =>
-                prev ? { ...prev, ...patch } as Item : null,
-              )
-            }}
+            candidateNames={candidates.filter((c) => c.item_id === bookmarkDetailItem.id).map((c) => c.name)}
+            onClose={() => setBookmarkDetailId(null)}
+            onUpdate={(patch) => handleUpdateItem(bookmarkDetailItem.id, patch)}
             onScheduleToDay={(dayId) => handleMoveDay(bookmarkDetailItem.id, dayId)}
             onRemove={async () => {
               await handleRemoveBookmark(bookmarkDetailItem)
-              setBookmarkDetailItem(null)
+              setBookmarkDetailId(null)
             }}
           />
         )}

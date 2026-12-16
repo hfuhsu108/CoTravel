@@ -3,6 +3,7 @@ import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import Icon from '../Icon'
 import { errMessage } from '../../lib/errMessage'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
+import { categoryFromGoogleTypes, type PlaceCategory } from '../../lib/placeCategory'
 
 // 搜尋選到的地點（只取要持久化的欄位；rating/地址/營業時間於詳情頁用 place_id 即時抓）
 export interface PickedPlace {
@@ -11,6 +12,7 @@ export interface PickedPlace {
   lng: number | null
   google_place_id: string | null
   photo_url: string | null
+  place_category?: PlaceCategory // 從搜尋選取時才有；表單以既有資料回填時省略
 }
 
 export type PickKind = 'point' | 'bookmark' | 'candidate' | 'pick'
@@ -91,13 +93,16 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
     setError(null)
     try {
       const place = pred.toPlace()
-      await place.fetchFields({ fields: ['displayName', 'location', 'id', 'photos'] })
+      await place.fetchFields({
+        fields: ['displayName', 'location', 'id', 'photos', 'primaryType', 'types'],
+      })
       const picked: PickedPlace = {
         name: place.displayName ?? pred.mainText?.text ?? pred.text.text,
         lat: place.location?.lat() ?? null,
         lng: place.location?.lng() ?? null,
         google_place_id: place.id ?? pred.placeId,
         photo_url: place.photos?.[0]?.getURI({ maxWidth: 400 }) ?? null,
+        place_category: categoryFromGoogleTypes(place.primaryType, place.types),
       }
       await onPick(picked, kind)
       // 一次 session 結束，下次搜尋換新 token

@@ -48,12 +48,14 @@ export default function PlacePhoto({
   className,
   style,
   fallback,
+  overlay,
 }: {
   item: PhotoItem
   alt: string
   className?: string
   style?: CSSProperties
   fallback: ReactNode
+  overlay?: ReactNode // 只在真的顯示照片時一起渲染（例：類型角標）；無照片時由 fallback 自己呈現
 }) {
   const [src, setSrc] = useState(item.photo_url)
   const [failed, setFailed] = useState(false)
@@ -70,6 +72,7 @@ export default function PlacePhoto({
   if (!src || failed || pending) return <>{fallback}</>
 
   return (
+    <>
     <img
       src={src}
       alt={alt}
@@ -89,5 +92,7 @@ export default function PlacePhoto({
         })
       }}
     />
+    {overlay}
+    </>
   )
 }

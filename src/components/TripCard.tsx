@@ -48,23 +48,18 @@ export default function TripCard({ trip, meId, big = false, onOpen, onMenu }: Tr
           style={{ height: big ? 138 : 104 }}
         >
           {cover === 'map' && <MiniMapBg />}
+          {/* 封面都是淺色佔位（沒有照片）：白字加暗漸層在亮底上仍偏弱，改成底部淡白漸層＋深字（Codex 2026-12-16） */}
           <div
             className="absolute inset-0"
-            style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(20,12,40,0.5))' }}
+            style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0) 35%, rgba(255,255,255,0.88))' }}
           />
           <span className="ph-label absolute left-3 top-[10px] z-[2]">{coverLabel}</span>
-          <div className="relative z-[2] flex w-full items-end justify-between px-[14px] pb-3 text-white">
+          <div className="relative z-[2] flex w-full items-end justify-between px-[14px] pb-3 text-ink">
           <div>
-            <div
-              className="font-bold"
-              style={{ fontSize: big ? 22 : 18, textShadow: '0 1px 6px rgba(0,0,0,0.3)' }}
-            >
+            <div className="font-bold" style={{ fontSize: big ? 22 : 18 }}>
               {trip.name}
             </div>
-            <div
-              className="num mt-[2px] font-semibold"
-              style={{ fontSize: 13, opacity: 0.95, textShadow: '0 1px 4px rgba(0,0,0,0.3)' }}
-            >
+            <div className="num mt-[2px] font-semibold text-ink-2" style={{ fontSize: 13 }}>
               {range}
             </div>
           </div>

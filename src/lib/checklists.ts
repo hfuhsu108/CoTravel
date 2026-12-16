@@ -142,6 +142,49 @@ export async function updateChecklistItem(
   if (error) throw error
 }
 
+// 拆行與併行各在 DB 函式內一次完成（schema §11）：分兩步寫時第二步失敗會少字
+export async function splitChecklistItem(args: {
+  itemId: string
+  before: string
+  newId: string
+  after: string
+  indent: number
+}): Promise<void> {
+  const { error } = await supabase.rpc('split_checklist_item', {
+    p_item: args.itemId,
+    p_before: args.before,
+    p_new_id: args.newId,
+    p_after: args.after,
+    p_indent: args.indent,
+  })
+  if (error) throw error
+}
+
+export async function mergeChecklistItem(itemId: string, prevId: string, merged: string): Promise<void> {
+  const { error } = await supabase.rpc('merge_checklist_item', {
+    p_item: itemId,
+    p_prev: prevId,
+    p_merged: merged,
+  })
+  if (error) throw error
+}
+
+// 復原刪除：用原本的 id 與欄位插回去（sort_order 照舊，與鄰列同號時依 created_at 排）
+export async function restoreChecklistItem(item: ChecklistItem): Promise<void> {
+  const { error } = await supabase.from('checklist_items').insert({
+    id: item.id,
+    checklist_id: item.checklist_id,
+    trip_id: item.trip_id,
+    kind: item.kind,
+    text: item.text,
+    indent: item.indent,
+    is_checked: item.is_checked,
+    sort_order: item.sort_order,
+    created_at: item.created_at,
+  })
+  if (error) throw error
+}
+
 export async function removeChecklistItem(id: string): Promise<void> {
   const { error } = await supabase.from('checklist_items').delete().eq('id', id)
   if (error) throw error

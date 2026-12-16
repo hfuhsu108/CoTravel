@@ -93,7 +93,8 @@ export default function Login() {
   return (
     <div className="flex h-full flex-col" style={{ background: GRADIENT }}>
       <div className="flex flex-1 flex-col overflow-y-auto px-[30px]">
-        <div className="h-[132px] flex-none" />
+        {/* 依螢幕高度縮放：固定 132px 在 360×640 會把「第一次使用」按鈕擠出首屏（Codex 2026-12-16） */}
+        <div className="h-[clamp(40px,14vh,132px)] flex-none" />
 
         <div className="flex animate-fadeup flex-col items-center text-center">
           <Logo size={76} />
@@ -105,7 +106,7 @@ export default function Login() {
           </p>
         </div>
 
-        <div className="h-[46px] flex-none" />
+        <div className="h-[clamp(20px,5vh,46px)] flex-none" />
 
         {mode === null && (
           <div className="flex animate-fadeup flex-col gap-3">

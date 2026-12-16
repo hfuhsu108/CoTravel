@@ -177,6 +177,7 @@ export default function FlightFormSheet({
           lng: depAirport.lng,
           google_place_id: depAirport.google_place_id,
           photo_url: depAirport.photo_url, // 自動帶機場照片（搜尋時已抓）
+          place_category: 'airport',
           departure_time: departLocal.slice(11, 16), // 起飛＝離開時間
         })
         const arrItem = await addItem({
@@ -189,6 +190,7 @@ export default function FlightFormSheet({
           lng: arrAirport.lng,
           google_place_id: arrAirport.google_place_id,
           photo_url: arrAirport.photo_url, // 自動帶機場照片
+          place_category: 'airport',
           scheduled_time: arriveLocal.slice(11, 16),
         })
         fromId = depItem.id

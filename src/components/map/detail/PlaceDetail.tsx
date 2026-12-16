@@ -13,6 +13,8 @@ import ReminderSection from '../../ReminderSection'
 import { DetailHead, InfoRow, Eyebrow } from './parts'
 import MoveRemoveActions from './MoveRemoveActions'
 import TagEditor from './TagEditor'
+import CategoryPicker from './CategoryPicker'
+import { categoryOf } from '../../../lib/placeCategory'
 
 type DraftField = 'scheduled_time' | 'stay_minutes' | 'departure_time' | 'notes'
 const TIME_FIELDS: DraftField[] = ['scheduled_time', 'stay_minutes', 'departure_time']
@@ -369,6 +371,17 @@ export default function PlaceDetail({
         baseDate={itemDate ?? null}
         meId={meId}
       />
+
+      <div className="my-4">
+        <Eyebrow>類型</Eyebrow>
+        <div className="mt-2">
+          <CategoryPicker
+            value={categoryOf(item)}
+            busy={busy}
+            onChange={(c) => void saveIfChanged({ place_category: c })}
+          />
+        </div>
+      </div>
 
       <div className="my-4">
         <Eyebrow>書籤</Eyebrow>

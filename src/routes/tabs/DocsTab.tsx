@@ -96,7 +96,9 @@ export default function DocsTab() {
   const reloadFlightsRef = useRef<() => Promise<void>>(async () => {})
   const reloadLodgingsRef = useRef<() => Promise<void>>(async () => {})
 
-  const [uploadOpen, setUploadOpen] = useState(false)
+  // false＝關閉；'file'/'note'＝開上傳表單並預選該模式
+  const [uploadOpen, setUploadOpen] = useState<false | 'file' | 'note'>(false)
+  const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [actionDoc, setActionDoc] = useState<Document | null>(null)
   const [viewerDoc, setViewerDoc] = useState<Document | null>(null) // 開啟中的備忘錄（功能 6）
 
@@ -408,13 +410,15 @@ export default function DocsTab() {
     else if (!effectiveOffline) setActionDoc(d)
     else if (d.storage_path && cachedPaths.has(d.storage_path))
       void openDocument(d.storage_path).catch((e) => setNotice(errMessage(e)))
-    else
-      setNotice(
-        offlinePreview && online
-          ? `「${d.file_name}」尚未下載到這台裝置。結束離線預覽後點開它，按「下載供離線使用」。`
-          : `「${d.file_name}」尚未下載到這台裝置，連上網路後才能開啟或下載。`,
-      )
+    else setUnavailableDoc(d)
   }
+
+  // 「尚未下載」提示只屬於點它的那個情境（某分類＋離線或預覽中）：換分類、結束預覽、恢復連線就清掉，
+  // 不再出現「已結束預覽卻還叫人結束預覽」（Codex 2026-12-16）。真正待重試的錯誤仍走 notice
+  const [unavailableDoc, setUnavailableDoc] = useState<Document | null>(null)
+  useEffect(() => {
+    setUnavailableDoc(null)
+  }, [tab, offlinePreview, online])
 
   function handleUploaded(doc: Document, cached: boolean, cacheFailed?: boolean) {
     setDocuments((prev) => [doc, ...prev])
@@ -519,7 +523,8 @@ export default function DocsTab() {
         >
           <Icon name={effectiveOffline ? 'cloudoff' : 'cloud'} size={18} />
           <span className="whitespace-nowrap">
-            {offlinePreview && online && snapshotAt === null ? '離線預覽' : effectiveOffline ? '離線中' : '線上'}
+            {/* 原本線上時只寫「線上」，看不出能按（Codex 2026-12-16）：改寫成按下去會做的事 */}
+            {previewing ? '結束預覽' : effectiveOffline ? '離線中' : '預覽離線內容'}
           </span>
         </button>
       </div>
@@ -563,6 +568,42 @@ export default function DocsTab() {
             <button
               type="button"
               onClick={() => setNotice(null)}
+              aria-label="關閉提示"
+              className="-m-2 flex-none p-2"
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {unavailableDoc && (
+        <div className="flex-none px-4 pb-[10px]">
+          <div
+            role="status"
+            className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink"
+          >
+            <Icon name="cloudoff" size={14} className="mt-[3px] flex-none" />
+            <span className="flex-1">
+              「{unavailableDoc.file_name}」尚未下載到這台裝置
+              {previewing ? '。' : '，連上網路後才能開啟或下載。'}
+              {previewing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = unavailableDoc
+                    setOfflinePreview(false)
+                    setActionDoc(d)
+                  }}
+                  className="ml-1 font-bold text-primary-deep underline underline-offset-2"
+                >
+                  結束預覽並下載
+                </button>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setUnavailableDoc(null)}
               aria-label="關閉提示"
               className="-m-2 flex-none p-2"
             >
@@ -686,7 +727,21 @@ export default function DocsTab() {
                 ))}
               </div>
             )}
-            {byTab.length > 0 && <h3 className="mb-2 mt-5 text-[15px] font-bold">機票檔案</h3>}
+            {/* 「新增航班」與「上傳機票」是兩件事：機票檔案標題旁給文字入口，不必猜右下角圖示（Codex 2026-12-16） */}
+            {(byTab.length > 0 || !effectiveOffline) && (
+              <div className="mb-2 mt-5 flex items-center justify-between">
+                <h3 className="text-[15px] font-bold">機票檔案</h3>
+                {!effectiveOffline && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen('file')}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-[14px] py-2 text-[13px] font-bold text-primary-deep active:scale-95"
+                  >
+                    <Icon name="upload" size={15} /> 上傳機票
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -749,8 +804,9 @@ export default function DocsTab() {
         {byTab.length === 0 ? (
           tab === 'flight' || tab === 'lodging' ? null : (
           <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
-            <div className="ph flex h-24 w-[120px] items-center justify-center rounded-lg">
-              <span className="ph-label">空狀態</span>
+            {/* 原本是設計稿的斜紋佔位框，直接露出「空狀態」字樣（Codex 2026-12-16）：改用該分類圖示 */}
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary-soft text-primary-deep">
+              <Icon name={DOC_TABS.find((t) => t.k === tab)?.ico ?? 'doc'} size={34} />
             </div>
             <h3 className="mt-2 text-[17px] font-bold">這個分類還沒有文件</h3>
             <p className="text-[14px] leading-[1.5] text-ink-3">
@@ -761,7 +817,7 @@ export default function DocsTab() {
             {!effectiveOffline && (
               <button
                 type="button"
-                onClick={() => setUploadOpen(true)}
+                onClick={() => setUploadOpen('file')}
                 className="mt-2 inline-flex items-center gap-2 rounded-md bg-primary-soft px-5 py-[13px] font-bold text-primary-deep active:scale-[0.98]"
               >
                 <Icon name="upload" size={17} /> 上傳文件
@@ -798,21 +854,58 @@ export default function DocsTab() {
         )}
       </div>
 
-      {/* 右下上傳 FAB（離線唯讀模式隱藏） */}
+      {/* 右下「新增」：上傳圖示看不出能寫備忘錄（Codex 2026-12-16），改成加號＋兩個並列選項。離線唯讀模式隱藏 */}
       {!effectiveOffline && (
-        <button
-          type="button"
-          onClick={() => setUploadOpen(true)}
-          aria-label="上傳文件"
-          className="absolute bottom-6 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
-        >
-          <Icon name="upload" size={24} />
-        </button>
+        <>
+          {addMenuOpen && (
+            <>
+              <div className="absolute inset-0 z-20" onClick={() => setAddMenuOpen(false)} aria-hidden="true" />
+              <div
+                className="absolute bottom-[92px] right-5 z-30 w-[180px] overflow-hidden rounded-[14px] bg-surface shadow-3"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setAddMenuOpen(false)
+                }}
+              >
+                {(
+                  [
+                    { mode: 'file', icon: 'upload', label: '上傳檔案' },
+                    { mode: 'note', icon: 'note', label: '寫備忘錄' },
+                  ] as const
+                ).map((o, i) => (
+                  <button
+                    key={o.mode}
+                    type="button"
+                    autoFocus={i === 0}
+                    onClick={() => {
+                      setAddMenuOpen(false)
+                      setUploadOpen(o.mode)
+                    }}
+                    className={`flex w-full items-center gap-[10px] px-[14px] py-[13px] text-left text-[14px] font-bold text-ink-2 active:bg-surface-2 ${
+                      i === 0 ? 'border-b border-line' : ''
+                    }`}
+                  >
+                    <Icon name={o.icon} size={16} /> {o.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setAddMenuOpen((v) => !v)}
+            aria-label="新增文件"
+            aria-expanded={addMenuOpen}
+            className="absolute bottom-6 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
+          >
+            <Icon name={addMenuOpen ? 'x' : 'plus'} size={24} />
+          </button>
+        </>
       )}
 
       {uploadOpen && (
         <UploadSheet
           tripId={tripId}
+          defaultMode={uploadOpen}
           defaultCategory={tab}
           onUploaded={handleUploaded}
           onClose={() => setUploadOpen(false)}
@@ -850,6 +943,7 @@ export default function DocsTab() {
           doc={actionDoc}
           cached={cachedPaths.has(actionDoc.storage_path ?? '')}
           canView={online || cachedPaths.has(actionDoc.storage_path ?? '')}
+          canWrite={!effectiveOffline}
           linkedCount={linkCounts.get(actionDoc.id) ?? 0}
           onToggleCache={(next) => handleToggleCache(actionDoc, next)}
           onSaveMeta={(patch) => handleSaveMeta(actionDoc, patch)}
@@ -865,6 +959,7 @@ export default function DocsTab() {
           // 離線時省略編輯/刪除回呼＝純檢視（寫入不會成功）
           onSaved={effectiveOffline ? undefined : handleNoteSaved}
           onDelete={effectiveOffline ? undefined : () => handleDelete(viewerDoc)}
+          canWrite={!effectiveOffline}
         />
       )}
     </div>

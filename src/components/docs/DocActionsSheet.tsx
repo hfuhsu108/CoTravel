@@ -10,6 +10,7 @@ interface DocActionsSheetProps {
   doc: Document
   cached: boolean
   canView: boolean // 線上或已快取才可檢視（離線且未快取則禁用）
+  canWrite: boolean // 目前連得上網路：改名、換分類、下載、刪除都要
   linkedCount: number // 連到幾個行程項目/交通
   onToggleCache: (next: boolean) => Promise<void> // true=下載離線，false=移除快取
   onSaveMeta: (patch: { file_name?: string; category?: DocumentCategory }) => Promise<void> // 改名/改分類
@@ -22,6 +23,7 @@ export default function DocActionsSheet({
   doc,
   cached,
   canView,
+  canWrite,
   linkedCount,
   onToggleCache,
   onSaveMeta,
@@ -30,6 +32,8 @@ export default function DocActionsSheet({
 }: DocActionsSheetProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 面板開著時斷線：需要寫入的操作一律停用，不讓人按了才失敗（Codex 2026-12-16）
+  const locked = busy || !canWrite
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(doc.file_name)
 
@@ -124,8 +128,35 @@ export default function DocActionsSheet({
             {error}
           </div>
         )}
+        {!canWrite && (
+          <div
+            role="status"
+            className="mb-3 flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink"
+          >
+            <Icon name="cloudoff" size={14} className="mt-[3px] flex-none" />
+            已離線：改名、換分類、下載與刪除要連上網路才能做。{canView ? '已下載的檔案仍可檢視。' : ''}
+          </div>
+        )}
 
         <div className="flex min-h-0 flex-1 flex-col gap-[10px] overflow-y-auto">
+          {/* 點文件最常是要看它：檢視放第一，下載與管理操作在後（Codex 2026-12-16） */}
+          <button
+            type="button"
+            disabled={!canView}
+            onClick={handleView}
+            className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-50 disabled:active:scale-100"
+          >
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+              <Icon name="doc" size={20} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold">檢視文件</div>
+              <div className="text-[12.5px] text-ink-3">
+                {canView ? '在新分頁開啟' : '離線中，這台未下載，無法檢視'}
+              </div>
+            </div>
+          </button>
+
           {/* 重新命名（只改顯示名 file_name，不搬 storage 物件） */}
           {renaming ? (
             <div className="rounded-md border border-line bg-surface p-3 shadow-1">
@@ -140,7 +171,7 @@ export default function DocActionsSheet({
                     // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     e.preventDefault()
-                    void saveName()
+                    if (canWrite) void saveName()
                   } else if (e.key === 'Escape') {
                     setRenaming(false)
                   }
@@ -150,7 +181,8 @@ export default function DocActionsSheet({
               <div className="mt-2 flex gap-2">
                 <button
                   type="button"
-                  disabled={busy}
+                  // 改名中途斷線：輸入框留著字，只停用儲存
+                  disabled={locked}
                   onClick={() => void saveName()}
                   className="flex flex-1 items-center justify-center gap-1 rounded-md bg-primary py-[10px] text-[13.5px] font-bold text-white active:scale-[0.98] disabled:opacity-60"
                 >
@@ -169,7 +201,7 @@ export default function DocActionsSheet({
           ) : (
             <button
               type="button"
-              disabled={busy}
+              disabled={locked}
               onClick={() => {
                 setNameDraft(doc.file_name)
                 setRenaming(true)
@@ -204,7 +236,7 @@ export default function DocActionsSheet({
                   <button
                     key={t.k}
                     type="button"
-                    disabled={busy || on}
+                    disabled={locked || on}
                     onClick={() => void changeCategory(t.k)}
                     className={`inline-flex items-center gap-[6px] rounded-full px-[13px] py-[7px] text-[13px] font-bold transition active:scale-95 disabled:active:scale-100 ${
                       on ? 'bg-primary text-white' : 'bg-surface-2 text-ink-2 disabled:opacity-60'
@@ -219,24 +251,8 @@ export default function DocActionsSheet({
 
           <button
             type="button"
-            disabled={!canView}
-            onClick={handleView}
-            className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-50 disabled:active:scale-100"
-          >
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
-              <Icon name="doc" size={20} />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[15px] font-bold">檢視文件</div>
-              <div className="text-[12.5px] text-ink-3">
-                {canView ? '在新分頁開啟' : '離線中，這台未下載，無法檢視'}
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
+            // 移除本機快取不需網路；下載需要
+            disabled={busy || (!cached && !canWrite)}
             onClick={handleToggleCache}
             className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
           >
@@ -253,7 +269,7 @@ export default function DocActionsSheet({
 
           <button
             type="button"
-            disabled={busy}
+            disabled={locked}
             onClick={handleDelete}
             className="flex items-center gap-3 rounded-md p-4 text-left text-danger-ink active:scale-[0.99] disabled:opacity-60"
             style={{ background: 'var(--pink-soft)' }}

@@ -14,6 +14,9 @@ interface UploadSheetProps {
   defaultCategory: DocumentCategory
   onUploaded: (doc: Document, cached: boolean, cacheFailed?: boolean) => void
   onClose: () => void
+  stacked?: boolean // 疊在其他底部頁上（從「連結文件」開啟）
+  heading?: string
+  defaultMode?: Mode
 }
 
 type Mode = 'file' | 'note'
@@ -25,9 +28,14 @@ export default function UploadSheet({
   defaultCategory,
   onUploaded,
   onClose,
+  stacked = false,
+  heading = '新增文件',
+  defaultMode = 'file',
 }: UploadSheetProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [mode, setMode] = useState<Mode>('file')
+  const [mode, setMode] = useState<Mode>(defaultMode)
+  // 一次只收一份：多拖了幾份要明說，不能默默只收第一份（Codex 2026-12-16）
+  const [skipped, setSkipped] = useState(0)
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [noteContent, setNoteContent] = useState('')
@@ -38,8 +46,10 @@ export default function UploadSheet({
 
   function onDrop(e: React.DragEvent) {
     e.preventDefault()
-    const dropped = e.dataTransfer.files?.[0]
-    if (dropped) setFile(dropped)
+    const files = e.dataTransfer.files
+    if (!files?.length) return
+    setFile(files[0])
+    setSkipped(files.length - 1)
   }
 
   async function handleUpload() {
@@ -81,10 +91,10 @@ export default function UploadSheet({
   const dirty = !!file || !!title.trim() || !!noteContent.trim()
 
   return (
-    <Sheet onClose={onClose} dirty={dirty}>
+    <Sheet onClose={onClose} dirty={dirty} stacked={stacked}>
       <div className="flex min-h-0 flex-col px-[22px] pb-[34px] pt-2">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-xl font-bold">新增文件</h2>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="min-w-0 break-words text-xl font-bold">{heading}</h2>
           <button
             type="button"
             onClick={() => {
@@ -111,7 +121,10 @@ export default function UploadSheet({
                 type="file"
                 accept="application/pdf,image/*"
                 className="hidden"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] ?? null)
+                  setSkipped(0)
+                }}
               />
               <button
                 type="button"
@@ -125,6 +138,11 @@ export default function UploadSheet({
                   {file ? file.name : '拖曳檔案或點擊選取（PDF / 圖片）'}
                 </span>
               </button>
+              {skipped > 0 && file && (
+                <p role="status" className="-mt-2 mb-4 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+                  一次只能上傳一份：已選「{file.name}」，另外 {skipped} 份沒有加入，上傳完再新增。
+                </p>
+              )}
             </>
           ) : (
             <>
