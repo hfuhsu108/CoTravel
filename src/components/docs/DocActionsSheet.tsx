@@ -3,7 +3,7 @@ import type { Document, DocumentCategory } from '../../lib/types'
 import { openDocument } from '../../lib/documentView'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import Sheet from '../ui/Sheet'
+import Sheet, { SheetCloseButton } from '../ui/Sheet'
 import { DOC_TABS, categoryLabel } from './docMeta'
 
 interface DocActionsSheetProps {
@@ -109,14 +109,7 @@ export default function DocActionsSheet({
       <div className="flex min-h-0 flex-col px-[22px] pb-[34px] pt-2">
         <div className="mb-1 flex items-start justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-bold">{doc.file_name}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉"
-            className="flex h-8 w-8 flex-none items-center justify-center text-ink-3"
-          >
-            <Icon name="x" size={20} />
-          </button>
+          <SheetCloseButton onClick={onClose} />
         </div>
         <div className="mb-4 text-[13px] font-semibold text-ink-3">
           {categoryLabel(doc.category)}
@@ -257,12 +250,13 @@ export default function DocActionsSheet({
             className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
           >
             <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
-              <Icon name={cached ? 'cloudoff' : 'saved'} size={20} />
+              <Icon name={cached ? 'minusCircle' : 'download'} size={20} />
             </span>
             <div className="min-w-0">
-              <div className="text-[15px] font-bold">{cached ? '移除離線快取' : '下載供離線使用'}</div>
+              <div className="text-[15px] font-bold">{cached ? '移除此裝置的下載' : '下載供離線使用'}</div>
               <div className="text-[12.5px] text-ink-3">
-                {cached ? '釋放本機空間，離線將看不到' : '存到本機，落地沒網路也能看'}
+                {/* 講明只刪這台的副本，免得以為連共用文件一起刪了（Codex 2026-12-16） */}
+                {cached ? '共用文件仍保留，只是這台離線時看不到' : '存到本機，落地沒網路也能看'}
               </div>
             </div>
           </button>

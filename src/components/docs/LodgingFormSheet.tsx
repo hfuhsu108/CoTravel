@@ -4,30 +4,29 @@ import { createLodging, updateLodging } from '../../lib/lodgings'
 import { uploadDocument, linkDocumentToLodging } from '../../lib/documents'
 import { tryCacheDocument } from '../../lib/documentView'
 import { logActivity } from '../../lib/activity'
+import { addDays, daysBetween, formatDateParen } from '../../lib/date'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
 import type { Lodging } from '../../lib/types'
-import Sheet, { confirmDiscard } from '../ui/Sheet'
+import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
+import { CalendarPanel, PickerTrigger } from '../ui/DateTimePickers'
 import Icon from '../Icon'
 import PlaceSearch, { type PickedPlace } from '../map/PlaceSearch'
+import DocLinkSheet from './DocLinkSheet'
 
 interface LodgingFormSheetProps {
   tripId: string
   meId: string
   lodging?: Lodging | null // 提供＝編輯
+  tripStart: string | null // 月曆打開旅程月份、旅程日期塗色
+  tripEnd: string | null
+  linkedCount?: number // 編輯時：已連結幾份訂房單／文件
+  onDelete?: () => Promise<void> // 編輯時：刪除放在表單最下面（卡片上不放垃圾桶）
+  onLinksChanged?: () => void
   onClose: () => void
   onSaved: (cacheFailed?: boolean) => void // 附檔離線下載失敗時帶 true
-}
-
-// 退房日 - 入住日 的天數（晚數）；無效回 0
-function nightsBetween(ci: string, co: string): number {
-  if (!ci || !co) return 0
-  const a = new Date(`${ci}T00:00:00`)
-  const b = new Date(`${co}T00:00:00`)
-  const n = Math.round((b.getTime() - a.getTime()) / 86_400_000)
-  return Number.isFinite(n) ? n : 0
 }
 
 // 新增/編輯住宿（比照航班）：搜飯店 → 選入住/退房 → 自動在對應日期頭尾建住宿項目。訂房單選填。
@@ -35,6 +34,11 @@ export default function LodgingFormSheet({
   tripId,
   meId,
   lodging = null,
+  tripStart,
+  tripEnd,
+  linkedCount = 0,
+  onDelete,
+  onLinksChanged,
   onClose,
   onSaved,
 }: LodgingFormSheetProps) {
@@ -51,10 +55,15 @@ export default function LodgingFormSheet({
       : null,
   )
   const [checkIn, setCheckIn] = useState(lodging?.check_in ?? '')
-  const [checkOut, setCheckOut] = useState(lodging?.check_out ?? '')
+  // 退房日：沒手動選過就是入住隔天（和航班「抵達日跟著出發日」同一套）
+  const [checkOutRaw, setCheckOutRaw] = useState(lodging?.check_out ?? '')
+  const [checkOutTouched, setCheckOutTouched] = useState(isEdit)
+  const checkOut = checkOutTouched ? checkOutRaw : checkIn ? addDays(checkIn, 1) : ''
   const [notes, setNotes] = useState(lodging?.notes ?? '')
   const [bookingFile, setBookingFile] = useState<File | null>(null)
   const [picking, setPicking] = useState(false)
+  const [open, setOpen] = useState<'in' | 'out' | null>(null)
+  const [manageOpen, setManageOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -63,7 +72,7 @@ export default function LodgingFormSheet({
   const [initialSnapshot] = useState(formSnapshot)
   const dirty = !busy && (formSnapshot !== initialSnapshot || bookingFile !== null)
 
-  const nights = nightsBetween(checkIn, checkOut)
+  const nights = checkIn && checkOut ? daysBetween(checkIn, checkOut) : 0
   const canSubmit = !busy && !!place && !!checkIn && !!checkOut && nights >= 1
 
   async function handleSubmit() {
@@ -88,31 +97,19 @@ export default function LodgingFormSheet({
         uploadedDocId = doc.id
         uploadedPath = doc.storage_path
       }
+      const fields = {
+        name: place.name,
+        lat: place.lat,
+        lng: place.lng,
+        google_place_id: place.google_place_id,
+        photo_url: place.photo_url,
+        check_in: checkIn,
+        check_out: checkOut,
+        notes: notes.trim() || null,
+        doc_id,
+      }
       const saved =
-        isEdit && lodging
-          ? await updateLodging(lodging.id, {
-              name: place.name,
-              lat: place.lat,
-              lng: place.lng,
-              google_place_id: place.google_place_id,
-              photo_url: place.photo_url,
-              check_in: checkIn,
-              check_out: checkOut,
-              notes: notes.trim() || null,
-              doc_id,
-            })
-          : await createLodging({
-              trip_id: tripId,
-              name: place.name,
-              lat: place.lat,
-              lng: place.lng,
-              google_place_id: place.google_place_id,
-              photo_url: place.photo_url,
-              check_in: checkIn,
-              check_out: checkOut,
-              notes: notes.trim() || null,
-              doc_id,
-            })
+        isEdit && lodging ? await updateLodging(lodging.id, fields) : await createLodging({ trip_id: tripId, ...fields })
       // 新上傳的訂房單一併連到此住宿（多對多），行程的住宿項目即可動態看到
       let cacheFailed = false
       if (uploadedDocId) {
@@ -120,13 +117,22 @@ export default function LodgingFormSheet({
         // 訂房單要能離線出示：與一般上傳一樣下載到這台裝置
         cacheFailed = !(await tryCacheDocument(uploadedPath))
       }
-      logActivity(
-        tripId,
-        meId,
-        'item_add',
-        isEdit ? `更新了住宿「${place.name}」` : `新增住宿「${place.name}」`,
-      )
+      logActivity(tripId, meId, 'item_add', isEdit ? `更新了住宿「${place.name}」` : `新增住宿「${place.name}」`)
       onSaved(cacheFailed)
+      onClose()
+    } catch (e) {
+      setError(errMessage(e))
+      setBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!onDelete || !lodging) return
+    if (!window.confirm(`確定刪除住宿「${lodging.name}」？會移除行程上的住宿項目（訂房單檔保留）。`)) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onDelete()
       onClose()
     } catch (e) {
       setError(errMessage(e))
@@ -136,61 +142,83 @@ export default function LodgingFormSheet({
 
   return (
     <>
-      <Sheet onClose={onClose} dirty={dirty}>
+      <Sheet onClose={onClose} dirty={dirty} suspended={manageOpen}>
         {/* min-h-0：包裝層也要能收縮，否則長內容把釘底按鈕擠出畫面（見 gotcha-sheet-flex-scroll） */}
         <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-xl font-bold">{isEdit ? '編輯住宿' : '新增住宿'}</h2>
-            <button
-              type="button"
-              onClick={() => confirmDiscard(dirty) && onClose()}
-              aria-label="關閉"
-              className="flex h-8 w-8 items-center justify-center text-ink-3"
-            >
-              <Icon name="x" size={20} />
-            </button>
+            <SheetCloseButton onClick={() => confirmDiscard(dirty) && onClose()} />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
             <Field label="飯店">
               <button
                 type="button"
                 onClick={() => setPicking(true)}
-                className="flex w-full items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-[14px] outline-none active:scale-[0.99]"
+                className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-[14px] outline-none active:scale-[0.99]"
               >
                 <Icon name="bed" size={16} className="flex-none text-primary" />
-                <span
-                  className={`min-w-0 flex-1 truncate ${place ? 'font-semibold text-ink' : 'text-ink-3'}`}
-                >
+                <span className={`min-w-0 flex-1 truncate ${place ? 'font-semibold text-ink' : 'text-ink-3'}`}>
                   {place ? place.name : '搜尋飯店'}
                 </span>
                 <Icon name="search" size={15} className="flex-none text-ink-3" />
               </button>
             </Field>
 
-            {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
-            <div className="flex flex-col gap-3 min-[390px]:flex-row">
-              <div className="min-w-0 flex-1">
-                <Field label="入住日">
-                  <input
-                    type="date"
-                    value={checkIn}
-                    onChange={(e) => setCheckIn(e.target.value)}
-                    className={`${inputClassName} num`}
+            {/* 和航班同一套：兩個日期鈕並排，月曆在下方展開 */}
+            <div className="mb-[15px] flex min-w-0 flex-col gap-[7px]">
+              <div className="grid min-w-0 grid-cols-2 gap-2">
+                <div className="min-w-0">
+                  <div className="mb-[7px] text-[13px] font-bold text-ink-2">入住日</div>
+                  <PickerTrigger
+                    icon="calendar"
+                    text={checkIn ? formatDateParen(checkIn) : ''}
+                    placeholder="選日期"
+                    open={open === 'in'}
+                    onClick={() => setOpen((o) => (o === 'in' ? null : 'in'))}
+                    ariaLabel="入住日"
                   />
-                </Field>
-              </div>
-              <div className="flex-1">
-                <Field label="退房日">
-                  <input
-                    type="date"
-                    value={checkOut}
-                    min={checkIn || undefined}
-                    onChange={(e) => setCheckOut(e.target.value)}
-                    className={`${inputClassName} num`}
+                </div>
+                <div className="min-w-0">
+                  <div className="mb-[7px] text-[13px] font-bold text-ink-2">退房日</div>
+                  <PickerTrigger
+                    icon="calendar"
+                    text={checkOut ? formatDateParen(checkOut) : ''}
+                    placeholder="選日期"
+                    open={open === 'out'}
+                    onClick={() => setOpen((o) => (o === 'out' ? null : 'out'))}
+                    ariaLabel="退房日"
+                    invalid={!!checkIn && !!checkOut && nights < 1}
                   />
-                </Field>
+                </div>
               </div>
+              {open === 'in' && (
+                <CalendarPanel
+                  value={checkIn}
+                  tripStart={tripStart}
+                  tripEnd={tripEnd}
+                  onPick={(d) => {
+                    setCheckIn(d)
+                    // 改入住後原退房日已不合理 → 回到「入住隔天」
+                    if (checkOutTouched && checkOutRaw <= d) setCheckOutTouched(false)
+                    setOpen(null)
+                  }}
+                />
+              )}
+              {open === 'out' && (
+                <CalendarPanel
+                  value={checkOut}
+                  openAt={checkIn}
+                  rangeFrom={checkIn}
+                  tripStart={tripStart}
+                  tripEnd={tripEnd}
+                  onPick={(d) => {
+                    setCheckOutRaw(d)
+                    setCheckOutTouched(true)
+                    setOpen(null)
+                  }}
+                />
+              )}
             </div>
 
             {nights > 0 && (
@@ -198,12 +226,17 @@ export default function LodgingFormSheet({
                 <Icon name="bed" size={14} /> 共 <span className="num">{nights}</span> 晚（每天頭尾會自動放入飯店）
               </div>
             )}
+            {!!checkIn && !!checkOut && nights < 1 && (
+              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[10px] text-[13px] font-bold text-warn-ink">
+                退房日需晚於入住日
+              </div>
+            )}
 
-            <Field label="備註（訂房代號、房型、含早餐…）">
+            <Field label="備註（房型、含早餐…）">
               <input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="例如：訂房代號 ABC123、雙人房含早"
+                placeholder="例如：雙人房含早"
                 className={inputClassName}
               />
             </Field>
@@ -211,9 +244,7 @@ export default function LodgingFormSheet({
             <Field label="訂房單（選填）">
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface-2 px-[14px] py-[12px] text-[13.5px] text-ink-3 active:scale-[0.99]">
                 <Icon name={bookingFile ? 'check' : 'upload'} size={18} />
-                <span className="break-all">
-                  {bookingFile ? bookingFile.name : '上傳訂房單（PDF / 圖片）'}
-                </span>
+                <span className="break-all">{bookingFile ? bookingFile.name : '上傳訂房單（PDF / 圖片）'}</span>
                 <input
                   type="file"
                   accept="application/pdf,image/*"
@@ -222,13 +253,35 @@ export default function LodgingFormSheet({
                 />
               </label>
             </Field>
+
+            {/* 卡片只留一顆「查看訂房單」：連結多份、取消連結改在這裡管 */}
+            {isEdit && lodging && (
+              <button
+                type="button"
+                onClick={() => setManageOpen(true)}
+                className="mb-[15px] flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border border-line-strong bg-white px-[14px] text-left text-[14px] font-bold text-ink-2 active:scale-[0.99]"
+              >
+                <Icon name="link" size={15} className="text-primary" />
+                <span className="flex-1">
+                  已連結的文件 <span className="num">（{linkedCount}）</span>
+                </span>
+                <span className="text-[13px] text-primary-deep">管理</span>
+              </button>
+            )}
+
+            {isEdit && onDelete && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleDelete}
+                className="mb-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] border border-line text-[14px] font-bold text-danger-ink active:scale-[0.99] disabled:opacity-50"
+              >
+                <Icon name="trash" size={15} /> 刪除這個住宿
+              </button>
+            )}
           </div>
 
-          {error && (
-            <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
-              {error}
-            </div>
-          )}
+          {error && <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>}
 
           <div className="pt-3">
             <Button variant="primary" block disabled={!canSubmit} onClick={handleSubmit}>
@@ -237,6 +290,17 @@ export default function LodgingFormSheet({
           </div>
         </div>
       </Sheet>
+
+      {manageOpen && lodging && (
+        <DocLinkSheet
+          tripId={tripId}
+          targetKind="lodging"
+          targetId={lodging.id}
+          targetName={lodging.name}
+          onChanged={() => onLinksChanged?.()}
+          onClose={() => setManageOpen(false)}
+        />
+      )}
 
       {/* 飯店搜尋（文件分頁無 map context，自帶 APIProvider） */}
       {picking && (

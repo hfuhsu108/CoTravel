@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Sheet from './ui/Sheet'
+import Sheet, { SheetCloseButton } from './ui/Sheet'
 import Button from './ui/Button'
 import Icon, { type IconName } from './Icon'
 import InviteCodeCard from './InviteCodeCard'
@@ -45,7 +45,11 @@ export default function TripActionsSheet({
 
   return (
     <Sheet onClose={onClose}>
-      <div className="min-h-0 overflow-y-auto px-[22px] pb-[34px] pt-2">
+      {/* 三個畫面（選單／邀請碼／刪除確認）共用同一個右上關閉鍵；標題留右側空間給它 */}
+      <div className="absolute right-[22px] top-[22px] z-10">
+        <SheetCloseButton onClick={onClose} />
+      </div>
+      <div className="min-h-0 overflow-y-auto px-[22px] pb-[34px] pt-2 [&_h2]:pr-9">
         {view === 'menu' && (
           <>
             <h2 className="mb-1 text-xl font-bold">{trip.name}</h2>

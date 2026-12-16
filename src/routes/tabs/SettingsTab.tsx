@@ -1,23 +1,29 @@
 import { useState } from 'react'
 import { DateTime } from 'luxon'
 import Icon, { type IconName } from '../../components/Icon'
+import TripCrumb from '../../components/TripCrumb'
 import { usePwa } from '../../lib/pwa/PwaProvider'
 import PushSettingRow from '../../components/PushSettingRow'
 import TripSettingsPanel from './settings/TripSettingsPanel'
 import ListsPanel from './settings/ListsPanel'
+import PeoplePanel from './settings/PeoplePanel'
 import { confirmLeaveIfUnsaved } from '../../lib/unsavedGuard'
 
 // 畫面：設定分頁。iOS/Android 式「點選進入」的設定清單（之後好擴充更多列），取代上方頁籤切換。
 // 行李分類已隨清單功能改版移除——分類改為清單內的「小標題」列，就地編輯不需另設面板。
-type Section = 'menu' | 'trip' | 'lists'
+type Section = 'menu' | 'trip' | 'people' | 'lists'
 
 const ROWS: { key: Exclude<Section, 'menu'>; label: string; sub: string; icon: IconName }[] = [
   { key: 'trip', label: '旅程設定', sub: '名稱、目的地、日期、邀請碼', icon: 'bag' },
-  { key: 'lists', label: '書籤', sub: '管理書籤的 #標籤', icon: 'bookmark' },
+  { key: 'people', label: '旅伴', sub: '兩人在這趟旅程顯示的名稱', icon: 'users' },
+  // 叫「書籤標籤」不叫「書籤」：地圖的「書籤」是地點列表，這裡只管全旅程的標籤，同名會以為是同一處
+  //（Codex 2026-12-16）；圖示沿用書籤卡上標籤鈕的吊牌
+  { key: 'lists', label: '書籤標籤', sub: '新增、改名或刪除 #標籤', icon: 'tag' },
 ]
 const TITLES: Record<Exclude<Section, 'menu'>, string> = {
   trip: '旅程設定',
-  lists: '書籤',
+  people: '旅伴',
+  lists: '書籤標籤',
 }
 
 // 「關於與更新」用的列：有 onClick 才是按鈕（其餘為純資訊列，無點擊回饋）
@@ -95,7 +101,8 @@ export default function SettingsTab() {
 
     return (
       <div className="flex h-full flex-col lg:mx-auto lg:w-full lg:max-w-[720px]">
-        <div className="flex-none px-4 pb-2 pt-3">
+        <div className="flex-none px-4 pb-2 pt-1">
+          <TripCrumb />
           <h1 className="text-[26px] font-bold tracking-[-0.02em]">設定</h1>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-2">
@@ -166,6 +173,7 @@ export default function SettingsTab() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-1">
         {section === 'trip' && <TripSettingsPanel />}
+        {section === 'people' && <PeoplePanel />}
         {section === 'lists' && <ListsPanel />}
       </div>
     </div>

@@ -6,8 +6,10 @@ interface AreaCardProps {
   item: Item
   candidates: AreaCandidate[]
   selected: boolean
-  onSelect: () => void
+  onSelect?: () => void
   onToggleCandidate: (candidate: AreaCandidate) => void
+  // 離線唯讀：候選照樣能展開看，勾選框只顯示狀態、不能改（Codex 2026-12-16：離線可以看，修改才停用）
+  readOnly?: boolean
 }
 
 // 區域卡（畫面 2 AreaCard）：虛線圓圖示、區域名、時段 chip、候選數；可就地展開勾選候選。
@@ -17,6 +19,7 @@ export default function AreaCard({
   selected,
   onSelect,
   onToggleCandidate,
+  readOnly = false,
 }: AreaCardProps) {
   const [open, setOpen] = useState(false)
   return (
@@ -24,7 +27,7 @@ export default function AreaCard({
       className="overflow-hidden rounded-lg bg-surface"
       style={{ boxShadow: selected ? '0 0 0 2px var(--primary), var(--sh-2)' : 'var(--sh-1)' }}
     >
-      <div onClick={onSelect} className="flex cursor-pointer items-center gap-[11px] p-[10px]">
+      <div onClick={onSelect} className={`flex items-center gap-[11px] p-[10px] ${onSelect ? 'cursor-pointer' : ''}`}>
         <div
           className="flex h-[58px] w-[58px] flex-none items-center justify-center rounded-full text-primary-deep"
           style={{ background: 'rgba(122,108,240,.14)', border: '2px dashed var(--primary)' }}
@@ -70,19 +73,35 @@ export default function AreaCard({
           )}
           {candidates.map((c) => (
             <div key={c.id} className="flex items-center gap-[9px] border-t border-line py-2">
-              <button
-                type="button"
-                onClick={() => onToggleCandidate(c)}
-                aria-label={c.chosen ? '取消選定' : '選定這天要去'}
-                className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
-                style={{
-                  background: c.chosen ? 'var(--primary)' : 'var(--surface)',
-                  borderColor: c.chosen ? 'var(--primary)' : 'var(--line-strong)',
-                  color: '#fff',
-                }}
-              >
-                {c.chosen && <Icon name="check" size={13} />}
-              </button>
+              {readOnly ? (
+                // 唯讀：外框改淡色、不是按鈕，看得出「不能改」
+                <span
+                  role="img"
+                  aria-label={c.chosen ? '已選定' : '未選定'}
+                  className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2"
+                  style={{
+                    background: c.chosen ? 'var(--ink-4)' : 'var(--surface-2)',
+                    borderColor: c.chosen ? 'var(--ink-4)' : 'var(--line)',
+                    color: '#fff',
+                  }}
+                >
+                  {c.chosen && <Icon name="check" size={13} />}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleCandidate(c)}
+                  aria-label={c.chosen ? '取消選定' : '選定這天要去'}
+                  className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
+                  style={{
+                    background: c.chosen ? 'var(--primary)' : 'var(--surface)',
+                    borderColor: c.chosen ? 'var(--primary)' : 'var(--line-strong)',
+                    color: '#fff',
+                  }}
+                >
+                  {c.chosen && <Icon name="check" size={13} />}
+                </button>
+              )}
               <span className={`flex-1 text-sm ${c.chosen ? 'font-bold' : 'font-medium'}`}>
                 {c.name}
               </span>

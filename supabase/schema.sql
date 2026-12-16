@@ -1077,3 +1077,170 @@ end $$;
 
 grant execute on function split_checklist_item(uuid, text, uuid, text, int) to authenticated;
 grant execute on function merge_checklist_item(uuid, uuid, text) to authenticated;
+
+-- ============================================================
+-- 12. 航班訂位代號（2026-12；冪等可重跑）
+--   一個航班可有多個代號（兩人分開訂），同一代號也可出現在多個航班（來回、轉機）。
+--   元素 { code, who }：who = 'both'（兩人共用）或成員 user_id。
+--   RLS 沿用 transports 的 "members rw transports"；realtime publication 已含 transports。
+-- ============================================================
+alter table transports add column if not exists booking_refs jsonb not null default '[]'::jsonb;
+
+-- 舊資料：備註「只有一串 5–8 碼、含英文字母的英數字」的航班，視為訂位代號搬過去並清空備註。
+-- 只在 booking_refs 仍為空時搬，重跑不會重複；其他備註（含多個代號或說明文字）不動。
+update transports
+set booking_refs = jsonb_build_array(jsonb_build_object('code', upper(btrim(notes)), 'who', 'both')),
+    notes = null
+where mode = 'flight'
+  and booking_refs = '[]'::jsonb
+  and btrim(notes) ~ '^[A-Za-z0-9]{5,8}$'
+  and btrim(notes) ~ '[A-Za-z]';
+
+-- ============================================================
+-- 13. 旅伴名額與顯示名稱（2026-12；冪等可重跑）
+--   每趟固定兩個名額，各有自訂顯示名稱（全 App 在這趟旅程內都用它）；
+--   旅伴還沒加入時名額先空著（user_id null），加入後自己選是哪一個（claim_trip_person）。
+--   權限：成員可讀、可改名稱（兩人都能改兩個名字）；名額的增刪與 user_id 只能經觸發器／RPC，
+--   用欄位層級授權擋掉直接改 user_id，避免有人把名額指到別人。
+-- ============================================================
+create table if not exists trip_people (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references trips(id) on delete cascade,
+  name text not null check (btrim(name) <> ''),
+  user_id uuid references auth.users(id) on delete set null,
+  sort int not null,
+  created_at timestamptz default now(),
+  unique (trip_id, sort),
+  unique (trip_id, user_id)
+);
+
+alter table trip_people enable row level security;
+drop policy if exists "members read trip_people" on trip_people;
+create policy "members read trip_people" on trip_people
+  for select using (is_trip_member(trip_id));
+drop policy if exists "members rename trip_people" on trip_people;
+create policy "members rename trip_people" on trip_people
+  for update using (is_trip_member(trip_id)) with check (is_trip_member(trip_id));
+
+revoke insert, update, delete on trip_people from anon, authenticated;
+grant select on trip_people to authenticated;
+grant update (name) on trip_people to authenticated;
+
+-- 新成員加入：旅程還沒有名額（剛建立）→ 建兩個名額，建立者佔第一個；
+-- 已有名額（旅伴用邀請碼加入）→ 不動，由加入者自己選（claim_trip_person）
+create or replace function ensure_trip_people()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (select 1 from trip_people where trip_id = new.trip_id) then
+    insert into trip_people (trip_id, name, user_id, sort)
+    values (
+      new.trip_id,
+      coalesce((select nullif(btrim(display_name), '') from profiles where id = new.user_id), '我'),
+      new.user_id,
+      0
+    );
+    insert into trip_people (trip_id, name, user_id, sort) values (new.trip_id, '旅伴', null, 1);
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trip_members_ensure_people on trip_members;
+create trigger trip_members_ensure_people
+  after insert on trip_members
+  for each row execute function ensure_trip_people();
+
+-- 成員離開旅程：讓出名額（名稱保留，之後的人可以再選）
+create or replace function release_trip_person()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update trip_people set user_id = null where trip_id = old.trip_id and user_id = old.user_id;
+  return old;
+end $$;
+
+drop trigger if exists trip_members_release_person on trip_members;
+create trigger trip_members_release_person
+  after delete on trip_members
+  for each row execute function release_trip_person();
+
+-- 加入者選自己是哪個名額（可順便改名）；只能選空的或自己原本的，選新的會讓出舊的
+create or replace function claim_trip_person(p_person uuid, p_name text default null)
+returns trip_people
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row trip_people;
+begin
+  if v_uid is null then
+    raise exception '未登入';
+  end if;
+  select * into v_row from trip_people where id = p_person;
+  if v_row.id is null then
+    raise exception '找不到這個名稱';
+  end if;
+  if not is_trip_member(v_row.trip_id) then
+    raise exception '你不是這趟旅程的成員';
+  end if;
+  if v_row.user_id is not null and v_row.user_id <> v_uid then
+    raise exception '這個名稱已經有人選了';
+  end if;
+  update trip_people set user_id = null
+  where trip_id = v_row.trip_id and user_id = v_uid and id <> p_person;
+  update trip_people
+  set user_id = v_uid, name = coalesce(nullif(btrim(p_name), ''), name)
+  where id = p_person
+  returning * into v_row;
+  return v_row;
+end $$;
+
+grant execute on function claim_trip_person(uuid, text) to authenticated;
+
+-- 既有旅程補名額：成員各一個（建立者在前），名稱取帳號暱稱；只有一人的旅程補一個空的「旅伴」
+insert into trip_people (trip_id, name, user_id, sort)
+select m.trip_id,
+       coalesce(nullif(btrim(p.display_name), ''), '旅伴'),
+       m.user_id,
+       (row_number() over (partition by m.trip_id order by (m.role = 'owner') desc, m.joined_at))::int - 1
+from trip_members m
+left join profiles p on p.id = m.user_id
+where not exists (select 1 from trip_people tp where tp.trip_id = m.trip_id);
+
+insert into trip_people (trip_id, name, user_id, sort)
+select t.id, '旅伴', null, 1
+from trips t
+where (select count(*) from trip_people tp where tp.trip_id = t.id) = 1;
+
+-- 訂位代號的「誰的」從 user_id 改指名額 id（已是名額 id 或 'both' 的不變，可重跑）
+update transports t
+set booking_refs = (
+  select coalesce(jsonb_agg(
+           case
+             when p.id is not null then jsonb_set(r.elem, '{who}', to_jsonb(p.id::text))
+             else r.elem
+           end
+           order by r.ord), '[]'::jsonb)
+  from jsonb_array_elements(t.booking_refs) with ordinality as r(elem, ord)
+  left join trip_people p on p.trip_id = t.trip_id and p.user_id::text = r.elem ->> 'who'
+)
+where t.mode = 'flight' and t.booking_refs <> '[]'::jsonb;
+
+-- 即時同步：對方改名稱、旅伴選了名額，這邊立刻更新
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'trip_people'
+  ) then
+    alter publication supabase_realtime add table public.trip_people;
+  end if;
+end $$;

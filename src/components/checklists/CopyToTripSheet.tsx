@@ -3,7 +3,7 @@ import { listMyTrips } from '../../lib/api'
 import { errMessage } from '../../lib/errMessage'
 import { formatRange } from '../../lib/date'
 import type { TripWithMembers } from '../../lib/types'
-import Sheet from '../ui/Sheet'
+import Sheet, { SheetCloseButton } from '../ui/Sheet'
 import Icon from '../Icon'
 
 interface CopyToTripSheetProps {
@@ -59,9 +59,7 @@ export default function CopyToTripSheet({
     <Sheet onClose={onClose} className="pb-[34px]">
       <div className="flex flex-none items-center justify-between px-[22px] pt-[6px]">
         <h2 className="text-xl font-bold">複製到其他旅程</h2>
-        <button type="button" onClick={onClose} aria-label="關閉" className="text-ink-2">
-          <Icon name="x" size={20} />
-        </button>
+        <SheetCloseButton onClick={onClose} />
       </div>
       <p className="flex-none px-[22px] pt-2 text-[13px] text-ink-3">
         把「{listTitle}」複製過去（勾選狀態會重置）

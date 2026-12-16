@@ -6,7 +6,9 @@ import { modeWord, transportIcon, transportLabel } from './transitMeta'
 interface TransitRowProps {
   transport: Transport | null // null = 尚未設定這段交通
   latestDeparture?: number | null // 為趕上下一站手填抵達，前一站最晚出發時刻（功能 5）
-  onClick: () => void
+  // 不傳＝唯讀（離線）：改成純文字列，不放箭頭、不可聚焦；沒設定的段落整列不顯示，
+  // 免得看起來能點卻打不開（Codex 2026-12-16）
+  onClick?: () => void
 }
 
 // 相鄰兩項目間的交通列（畫面 2，對照設計稿 TransitRow）。
@@ -19,11 +21,13 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
   const word = transport ? modeWord(transport.mode) : ''
   const head = transport?.mode === 'transit' ? word : label
   const route = transport?.mode === 'transit' && label !== word ? label : null
+  const readOnly = !onClick
+  if (readOnly && !configured) return null
+  const Root = readOnly ? 'div' : 'button'
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <Root
+      {...(readOnly ? {} : { type: 'button' as const, onClick })}
       className="relative ml-[19px] flex w-[calc(100%-19px)] items-center gap-[9px] bg-transparent px-3 py-[7px] text-left"
     >
       {/* 虛線豎條（銜接上下卡） */}
@@ -73,9 +77,11 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
         </>
       )}
       {!configured && <span className="flex-1" />}
-      <span className="flex flex-none text-ink-3">
-        <Icon name="chevR" size={15} />
-      </span>
-    </button>
+      {!readOnly && (
+        <span className="flex flex-none text-ink-3">
+          <Icon name="chevR" size={15} />
+        </span>
+      )}
+    </Root>
   )
 }

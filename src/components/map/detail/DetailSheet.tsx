@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useOverlayKeys } from '../../../lib/useOverlayKeys'
 import { useParams } from 'react-router-dom'
 import type { AreaCandidate, Day, Document, Item, TripMemberWithProfile } from '../../../lib/types'
+import { memberName } from '../../../lib/people'
 import { displayName, type ItemPatch } from '../../../lib/itinerary'
 import type { EffTime } from '../../../lib/schedule'
 import { listDocumentsByItem, listDocumentsByLodging } from '../../../lib/documents'
@@ -145,7 +146,7 @@ export default function DetailSheet({
             style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
           >
             <Avatar
-              name={author.profile?.display_name}
+              name={memberName(author, '')}
               avatarUrl={author.profile?.avatar_url}
               partner={author.user_id !== meId}
               size={30}

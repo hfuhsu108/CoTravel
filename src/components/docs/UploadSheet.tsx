@@ -101,7 +101,7 @@ export default function UploadSheet({
               if (confirmDiscard(dirty)) onClose()
             }}
             aria-label="關閉"
-            className="flex h-8 w-8 items-center justify-center text-ink-3"
+            className="-my-[6px] -mr-[10px] flex h-10 w-10 flex-none items-center justify-center rounded-full text-ink-3 active:bg-surface-2"
           >
             <Icon name="x" size={20} />
           </button>

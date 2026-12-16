@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import Icon from '../Icon'
 import Avatar from '../Avatar'
 import type { TripMemberWithProfile } from '../../lib/types'
+import { memberName } from '../../lib/people'
 
 interface MapTopBarProps {
   tripName: string
@@ -49,14 +50,14 @@ export default function MapTopBar({
         <div className="flex flex-none items-center gap-[6px]">
           <div className="flex">
             <Avatar
-              name={me?.profile?.display_name}
+              name={memberName(me, '')}
               avatarUrl={me?.profile?.avatar_url}
               size={32}
               ring
             />
             {partner && (
               <Avatar
-                name={partner.profile?.display_name}
+                name={memberName(partner, '')}
                 avatarUrl={partner.profile?.avatar_url}
                 partner
                 size={32}
@@ -73,7 +74,8 @@ export default function MapTopBar({
             onClick={onBell}
             className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-ink-2 shadow-1 active:scale-95"
           >
-            <Icon name="bell" size={19} />
+            {/* 歷史圖示：這裡列的是共編改動紀錄，鈴鐺留給推播與排程提醒（使用者 2026-12-16 選定） */}
+            <Icon name="history" size={19} />
             {unread && (
               <span className="absolute right-2 top-[7px] h-[9px] w-[9px] rounded-full border-2 border-white bg-danger" />
             )}

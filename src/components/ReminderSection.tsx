@@ -16,7 +16,7 @@ import { toInstantUTC } from '../lib/time'
 import { useTripRealtime } from '../lib/tripRealtime'
 import { DateTime } from 'luxon'
 import Icon from './Icon'
-import Sheet from './ui/Sheet'
+import Sheet, { confirmDiscard, SheetCloseButton } from './ui/Sheet'
 import Time24Field, { isTime24 } from './ui/Time24Field'
 import { Eyebrow } from './map/detail/parts'
 
@@ -378,7 +378,10 @@ function AddReminderSheet({
     <Sheet onClose={onClose} stacked dirty={formDirty}>
       {/* flex + min-h-0：欄位多，小螢幕（尤其鍵盤彈出）時中段可捲、儲存鈕不被推出畫面 */}
       <div className="flex min-h-0 flex-col px-[22px] pb-[28px] pt-2">
-        <h3 className="text-[17px] font-bold text-ink">新增提醒</h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-[17px] font-bold text-ink">新增提醒</h3>
+          <SheetCloseButton onClick={() => confirmDiscard(formDirty) && onClose()} />
+        </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
         {/* 模板選擇 */}

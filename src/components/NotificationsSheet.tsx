@@ -3,9 +3,9 @@ import { listActivity } from '../lib/activity'
 import { formatRelative } from '../lib/date'
 import { errMessage } from '../lib/errMessage'
 import type { ActivityEntry, TripMemberWithProfile } from '../lib/types'
-import Sheet from './ui/Sheet'
+import { memberName } from '../lib/people'
+import Sheet, { SheetCloseButton } from './ui/Sheet'
 import Avatar from './Avatar'
-import Icon from './Icon'
 
 interface NotificationsSheetProps {
   tripId: string
@@ -52,9 +52,7 @@ export default function NotificationsSheet({
     <Sheet onClose={onClose} className="pb-[34px]">
       <div className="flex items-center justify-between px-[22px] pt-[6px]">
         <h2 className="text-xl font-bold">最近改動</h2>
-        <button type="button" onClick={onClose} aria-label="關閉" className="text-ink-2">
-          <Icon name="x" size={20} />
-        </button>
+        <SheetCloseButton onClick={onClose} />
       </div>
       <div className="min-h-0 overflow-y-auto px-[22px] pb-2 pt-3">
         {loading ? (
@@ -67,7 +65,7 @@ export default function NotificationsSheet({
           entries.map((entry, idx) => {
             const isPartner = entry.user_id !== meId
             const actor = members.find((m) => m.user_id === entry.user_id)
-            const name = isPartner ? (actor?.profile?.display_name ?? '旅伴') : '我'
+            const name = isPartner ? memberName(actor) : '我'
             return (
               <div
                 key={entry.id}
@@ -76,7 +74,7 @@ export default function NotificationsSheet({
                 }`}
               >
                 <Avatar
-                  name={actor?.profile?.display_name}
+                  name={memberName(actor, '')}
                   avatarUrl={actor?.profile?.avatar_url}
                   partner={isPartner}
                   size={30}

@@ -428,7 +428,8 @@ export default function PlaceDetail({
           className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
           style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
         >
-          <Icon name="directions" size={17} /> 導航
+          {/* 只開地點、不帶路線，所以不叫「導航」（使用者 2026-12-16 選定） */}
+          <Icon name="pin" size={17} /> 在 Google 地圖開啟
         </button>
       </div>
 

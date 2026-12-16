@@ -53,6 +53,8 @@ import {
   faArrowsRotate,
   faDownload,
   faCircleInfo,
+  faEye,
+  faCircleMinus,
   faPlaneDeparture,
   faHotel,
   faWineGlass,
@@ -91,6 +93,9 @@ import {
   faBoxOpen,
   faTag,
   faCalendarXmark,
+  faChevronLeft,
+  faKeyboard,
+  faPaperclip,
   faLocationCrosshairs,
   faDiamondTurnRight,
   faRoute,
@@ -107,6 +112,7 @@ import {
   faHeart as faHeartReg,
   faStar as faStarReg,
   faSquare as faSquareReg,
+  faCalendar as faCalendarReg,
 } from '@fortawesome/free-regular-svg-icons'
 import { faGoogle } from '@fortawesome/free-brands-svg-icons'
 
@@ -180,6 +186,9 @@ const ICONS = {
   refresh: { solid: faArrowsRotate },
   download: { solid: faDownload },
   info: { solid: faCircleInfo },
+  // 文件匣離線：預覽用眼睛、移除本機下載用減號；斜線雲只留給「真的離線了」（使用者 2026-12-16 選定）
+  eye: { solid: faEye },
+  minusCircle: { solid: faCircleMinus },
   // 提醒功能用
   planeDep: { solid: faPlaneDeparture },
   hotel: { solid: faHotel },
@@ -217,6 +226,8 @@ const ICONS = {
   tag: { solid: faTag },
   // 2026-12 圖示語意整理：一個概念一個圖，優先比照 Google 地圖、其次 Notion
   unschedule: { solid: faCalendarXmark }, // 移出這天
+  // 改排日期：空心日曆，和「移出這天」的實心日曆叉叉分得開（使用者 2026-12-16 選定；取代四向箭頭）
+  calendar: { solid: faCalendarReg },
   locate: { solid: faLocationCrosshairs }, // 我的位置（Google 地圖定位鈕）
   directions: { solid: faDiamondTurnRight }, // 導航（Google 地圖「路線」鈕）
   route: { solid: faRoute }, // 路線顯示、交通、自訂交通
@@ -227,6 +238,9 @@ const ICONS = {
   folderOpen: { solid: faFolderOpen }, // 變更文件分類
   note: { solid: faNoteSticky }, // 備忘錄（與「編輯」動作分開）
   history: { solid: faClockRotateLeft }, // 過往旅程
+  chevL: { solid: faChevronLeft }, // 月曆上一個月
+  keyboard: { solid: faKeyboard }, // 錶盤切換成直接打字
+  attach: { solid: faPaperclip }, // 住宿卡「查看訂房單」
 } satisfies Record<string, IconEntry>
 
 export type IconName = keyof typeof ICONS

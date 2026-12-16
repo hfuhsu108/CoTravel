@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
-import Sheet, { confirmDiscard } from './ui/Sheet'
+import Sheet, { confirmDiscard, SheetCloseButton } from './ui/Sheet'
 import Button from './ui/Button'
 import Field, { inputClassName } from './ui/Field'
 import Icon from './Icon'
@@ -95,14 +95,7 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
       <Sheet onClose={onClose} dirty={dirty}>
         <div className="flex items-center justify-between px-[22px] pt-[6px]">
           <h2 className="text-xl font-bold">{heading}</h2>
-          <button
-            type="button"
-            onClick={() => confirmDiscard(dirty) && onClose()}
-            className="flex h-9 w-9 items-center justify-center text-ink-2"
-            aria-label="關閉"
-          >
-            <Icon name="x" size={20} />
-          </button>
+          <SheetCloseButton onClick={() => confirmDiscard(dirty) && onClose()} />
         </div>
 
         {!created ? (

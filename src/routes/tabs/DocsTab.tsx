@@ -5,6 +5,7 @@ import { getTripWithMembers } from '../../lib/api'
 import {
   listDocuments,
   listDocumentsByTransport,
+  listDocumentsByLodging,
   listLinkCounts,
   removeDocument,
   updateDocument,
@@ -28,7 +29,11 @@ import FlightCard from '../../components/docs/FlightCard'
 import FlightFormSheet from '../../components/docs/FlightFormSheet'
 import LodgingCard from '../../components/docs/LodgingCard'
 import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
+import DocLinkSheet from '../../components/docs/DocLinkSheet'
+import { formatDateParen, tripDayIndex } from '../../lib/date'
 import { DOC_TABS, categoryLabel } from '../../components/docs/docMeta'
+import TripCrumb from '../../components/TripCrumb'
+import { recall, remember } from '../../lib/tabMemory'
 
 // 畫面 4 文件匣：四分類上傳/瀏覽 + 離線快取（IndexedDB）。連結在行程/交通詳情頁管理（多對多）。
 function LoadingBox({ what }: { what: string }) {
@@ -64,15 +69,21 @@ export default function DocsTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
-  const { ticks } = useTripRealtime()
+  // 成員以 provider 的為準（旅伴改名即時更新）；離線時退回本頁讀到的快照
+  const { ticks, members: liveMembers, people } = useTripRealtime()
 
   const [documents, setDocuments] = useState<Document[]>([])
   const [linkCounts, setLinkCounts] = useState<Map<string, number>>(new Map())
   const [members, setMembers] = useState<TripMemberWithProfile[]>([])
+  const shownMembers = liveMembers.length > 0 ? liveMembers : members
   const [tripStart, setTripStart] = useState<string | null>(null) // 旅程起訖（航班/住宿日期防呆）
   const [tripEnd, setTripEnd] = useState<string | null>(null)
   const [cachedPaths, setCachedPaths] = useState<Set<string>>(new Set())
-  const [tab, setTab] = useState<DocumentCategory>('flight')
+  const [tab, setTab] = useState<DocumentCategory>(() => {
+    const saved = recall('docsTab', tripId)
+    return DOC_TABS.find((t) => t.k === saved)?.k ?? 'flight'
+  })
+  useEffect(() => remember('docsTab', tripId, tab), [tripId, tab])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -110,8 +121,28 @@ export default function DocsTab() {
 
   // 住宿（住宿分頁）
   const [lodgings, setLodgings] = useState<Lodging[]>([])
+  const [lodgingDocs, setLodgingDocs] = useState<Map<string, Document[]>>(new Map())
   const [lodgingFormOpen, setLodgingFormOpen] = useState(false)
   const [editingLodging, setEditingLodging] = useState<Lodging | null>(null)
+  const [linkingLodging, setLinkingLodging] = useState<Lodging | null>(null) // 卡片「＋訂房單」
+
+  // 訂位代號點了就複製：畫面上方短暫提示「已複製 XXX」
+  const [copied, setCopied] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copiedTimerRef.current), [])
+  async function handleCopy(code: string) {
+    let msg: string
+    try {
+      await navigator.clipboard.writeText(code)
+      msg = `已複製 ${code}`
+    } catch {
+      // 剪貼簿被瀏覽器拒絕（非 https、權限）：代號字可長按選取
+      msg = '無法自動複製，請長按代號選取'
+    }
+    setCopied(msg)
+    window.clearTimeout(copiedTimerRef.current)
+    copiedTimerRef.current = window.setTimeout(() => setCopied(null), 1800)
+  }
 
   useEffect(() => {
     let active = true
@@ -265,7 +296,7 @@ export default function DocsTab() {
     void reloadFlights()
   }, [transportsTick, reloadFlights])
 
-  // 刪除航班：只移除 flight 交通段（起訖機場 point 保留）。throw 交給 FlightCard 顯示。
+  // 刪除航班：只移除 flight 交通段（起訖機場 point 保留）。throw 交給航班表單底部的刪除鈕顯示。
   async function handleDeleteFlight(flight: FlightView) {
     await removeTransport(flight.transport.id)
     setFlights((prev) => prev.filter((f) => f.transport.id !== flight.transport.id))
@@ -308,8 +339,21 @@ export default function DocsTab() {
   // 住宿載入 + 即時刷新（訂房單刪除會把 lodgings.doc_id set null → 觸發 lodgings 事件）
   const reloadLodgings = useCallback(async () => {
     try {
-      setLodgings(await listLodgings(tripId))
+      const ls = await listLodgings(tripId)
+      setLodgings(ls)
       setLodgingsError(false)
+      // 各住宿連結的訂房單（卡片只留一顆「查看訂房單」）；單筆失敗當作沒有，不擋整頁
+      const entries = await Promise.all(
+        ls.map(async (l) => {
+          try {
+            return [l.id, await listDocumentsByLodging(l.id)] as const
+          } catch (e) {
+            console.warn('[docs] 住宿連結文件載入失敗', e)
+            return [l.id, [] as Document[]] as const
+          }
+        }),
+      )
+      setLodgingDocs(new Map(entries))
     } catch (e) {
       console.warn('[docs] 住宿載入失敗', e)
       setLodgingsError(true)
@@ -333,7 +377,7 @@ export default function DocsTab() {
     void reloadLodgings()
   }, [lodgingsTick, reloadLodgings])
 
-  // 刪除住宿：住宿項目經 items.lodging_id cascade 自動清。throw 交給 LodgingCard 顯示。
+  // 刪除住宿：住宿項目經 items.lodging_id cascade 自動清。throw 交給住宿表單底部的刪除鈕顯示。
   async function handleDeleteLodging(lodging: Lodging) {
     await removeLodging(lodging.id)
     setLodgings((prev) => prev.filter((l) => l.id !== lodging.id))
@@ -360,6 +404,24 @@ export default function DocsTab() {
       console.warn('[docs] 連結數刷新失敗', e)
     }
   }, [documents])
+
+  // 住宿的連結文件變了（卡片「＋訂房單」或編輯表單「管理」）：卡片的訂房單鈕與文件連結數一起刷新
+  const handleLodgingLinksChanged = useCallback(() => {
+    void reloadLodgings()
+    void refreshLinkCounts()
+  }, [reloadLodgings, refreshLinkCounts])
+
+  // 機票分頁依出發日分段：「1/25(一) · Day 1」
+  const flightGroups = useMemo(() => {
+    const groups: { date: string; flights: FlightView[] }[] = []
+    for (const f of flights) {
+      const date = f.transport.depart_local?.slice(0, 10) ?? ''
+      const last = groups[groups.length - 1]
+      if (last && last.date === date) last.flights.push(f)
+      else groups.push({ date, flights: [f] })
+    }
+    return groups
+  }, [flights])
 
   // 離線預覽要預告「斷網時真的看得到什麼」：讀本機持久保存的那份清單，而不是記憶體裡的線上清單
   // （清單寫入失敗時兩者會不同）
@@ -506,8 +568,11 @@ export default function DocsTab() {
 
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
+      <div className="flex-none px-4 pt-1">
+        <TripCrumb />
+      </div>
       {/* appbar：標題 + 離線狀態鈕（線上可手動切預覽；真離線時鎖定） */}
-      <div className="flex flex-none items-center justify-between px-4 pb-2 pt-3">
+      <div className="flex flex-none items-center justify-between px-4 pb-2">
         <h1 className="text-[26px] font-bold tracking-[-0.02em]">文件匣</h1>
         <button
           type="button"
@@ -521,7 +586,8 @@ export default function DocsTab() {
               : { color: 'var(--ink-2)', background: 'var(--surface)', borderColor: 'var(--line)' }
           }
         >
-          <Icon name={effectiveOffline ? 'cloudoff' : 'cloud'} size={18} />
+          {/* 真的斷網才用斜線雲；線上的「預覽／結束預覽」是看一眼的動作，用眼睛 */}
+          <Icon name={effectiveOffline && !previewing ? 'cloudoff' : 'eye'} size={18} />
           <span className="whitespace-nowrap">
             {/* 原本線上時只寫「線上」，看不出能按（Codex 2026-12-16）：改寫成按下去會做的事 */}
             {previewing ? '結束預覽' : effectiveOffline ? '離線中' : '預覽離線內容'}
@@ -533,7 +599,10 @@ export default function DocsTab() {
       <div className="grid flex-none grid-cols-4 gap-[7px] px-4 pb-3">
         {DOC_TABS.map((t) => {
           const on = tab === t.k
-          const n = shownDocs.filter((d) => d.category === t.k).length
+          // 機票、住宿頁的主體是航班／住宿卡：只算檔案會出現「機票 0」卻明明有兩班
+          const n =
+            shownDocs.filter((d) => d.category === t.k).length +
+            (effectiveOffline ? 0 : t.k === 'flight' ? flights.length : t.k === 'lodging' ? lodgings.length : 0)
           return (
             <button
               key={t.k}
@@ -560,6 +629,17 @@ export default function DocsTab() {
         })}
       </div>
 
+      {copied && (
+        <div
+          role="status"
+          className="pointer-events-none fixed inset-x-0 top-[max(16px,env(safe-area-inset-top))] z-[60] flex justify-center px-4"
+        >
+          <span className="inline-flex items-center gap-[6px] rounded-full bg-ink px-4 py-[9px] text-[13.5px] font-bold text-white shadow-3">
+            <Icon name="check" size={14} /> {copied}
+          </span>
+        </div>
+      )}
+
       {notice && (
         <div className="flex-none px-4 pb-[10px]">
           <div className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
@@ -583,7 +663,7 @@ export default function DocsTab() {
             role="status"
             className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink"
           >
-            <Icon name="cloudoff" size={14} className="mt-[3px] flex-none" />
+            <Icon name="cloud" size={14} className="mt-[3px] flex-none" />
             <span className="flex-1">
               「{unavailableDoc.file_name}」尚未下載到這台裝置
               {previewing ? '。' : '，連上網路後才能開啟或下載。'}
@@ -640,7 +720,7 @@ export default function DocsTab() {
         <div className="flex-none px-4 pb-[10px]">
           <div className="rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-bold leading-[1.6] text-warn-ink">
             <div className="flex items-center gap-[6px]">
-              <Icon name="cloudoff" size={13} />
+              <Icon name={previewing ? 'eye' : 'cloudoff'} size={13} />
               {offlinePreview && online && snapshotAt === null
                 ? '離線預覽：以下是這台裝置沒網路時能開的內容'
                 : '離線唯讀：只能開啟已下載到這台裝置的檔案'}
@@ -705,26 +785,40 @@ export default function DocsTab() {
                 尚無航班。點「新增航班」輸入起訖機場與時間，系統會自動建立機場地點、換算時區與飛行時數。
               </p>
             ) : (
-              <div className="flex flex-col gap-[11px]">
-                {flights.map((f) => (
-                  <FlightCard
-                    key={f.transport.id}
-                    flight={f}
-                    ticket={flightTickets.get(f.transport.id) ?? null}
-                    tripStart={tripStart}
-                    tripEnd={tripEnd}
-                    readOnly={effectiveOffline}
-                    onEdit={() => {
-                      setEditingFlight(f)
-                      setFlightFormOpen(true)
-                    }}
-                    onDelete={() => handleDeleteFlight(f)}
-                    onViewTicket={() => {
-                      const tk = flightTickets.get(f.transport.id)
-                      if (tk) handleViewTicket(tk)
-                    }}
-                  />
-                ))}
+              <div className="flex flex-col gap-[14px]">
+                {flightGroups.map((g) => {
+                  const dayN = g.date ? tripDayIndex(g.date, tripStart, tripEnd) : null
+                  return (
+                    <section key={g.date || 'nodate'} className="flex flex-col gap-[10px]">
+                      <h4 className="num px-1 text-[13.5px] font-bold text-ink-2">
+                        {g.date ? formatDateParen(g.date) : '未填日期'}
+                        {dayN && <span className="text-ink-3"> · Day {dayN}</span>}
+                      </h4>
+                      {g.flights.map((f) => (
+                        <FlightCard
+                          key={f.transport.id}
+                          flight={f}
+                          ticket={flightTickets.get(f.transport.id) ?? null}
+                          tripStart={tripStart}
+                          tripEnd={tripEnd}
+                          members={shownMembers}
+                          people={people}
+                          meId={meId}
+                          readOnly={effectiveOffline}
+                          onEdit={() => {
+                            setEditingFlight(f)
+                            setFlightFormOpen(true)
+                          }}
+                          onCopy={(code) => void handleCopy(code)}
+                          onViewTicket={() => {
+                            const tk = flightTickets.get(f.transport.id)
+                            if (tk) handleViewTicket(tk)
+                          }}
+                        />
+                      ))}
+                    </section>
+                  )
+                })}
               </div>
             )}
             {/* 「新增航班」與「上傳機票」是兩件事：機票檔案標題旁給文字入口，不必猜右下角圖示（Codex 2026-12-16） */}
@@ -780,8 +874,8 @@ export default function DocsTab() {
                 {lodgings.map((l) => (
                   <LodgingCard
                     key={l.id}
-                    tripId={tripId}
                     lodging={l}
+                    docs={lodgingDocs.get(l.id) ?? []}
                     tripStart={tripStart}
                     tripEnd={tripEnd}
                     readOnly={effectiveOffline}
@@ -789,8 +883,8 @@ export default function DocsTab() {
                       setEditingLodging(l)
                       setLodgingFormOpen(true)
                     }}
-                    onDelete={() => handleDeleteLodging(l)}
-                    onLinksChanged={refreshLinkCounts}
+                    onViewDoc={handleViewTicket}
+                    onAddDoc={() => setLinkingLodging(l)}
                   />
                 ))}
               </div>
@@ -831,7 +925,7 @@ export default function DocsTab() {
               <DocRow
                 key={d.id}
                 doc={d}
-                uploader={members.find((m) => m.user_id === d.uploaded_by)}
+                uploader={shownMembers.find((m) => m.user_id === d.uploaded_by)}
                 meId={meId}
                 cached={cachedPaths.has(d.storage_path ?? '')}
                 linkedCount={linkCounts.get(d.id) ?? 0}
@@ -842,7 +936,7 @@ export default function DocsTab() {
               <DocRow
                 key={d.id}
                 doc={d}
-                uploader={members.find((m) => m.user_id === d.uploaded_by)}
+                uploader={shownMembers.find((m) => m.user_id === d.uploaded_by)}
                 meId={meId}
                 cached={false}
                 linkedCount={linkCounts.get(d.id) ?? 0}
@@ -917,6 +1011,12 @@ export default function DocsTab() {
           tripId={tripId}
           meId={meId}
           flight={editingFlight}
+          tripStart={tripStart}
+          tripEnd={tripEnd}
+          members={shownMembers}
+          people={people}
+          allFlights={flights}
+          onDelete={editingFlight ? () => handleDeleteFlight(editingFlight) : undefined}
           onClose={() => {
             setFlightFormOpen(false)
             setEditingFlight(null)
@@ -930,11 +1030,27 @@ export default function DocsTab() {
           tripId={tripId}
           meId={meId}
           lodging={editingLodging}
+          tripStart={tripStart}
+          tripEnd={tripEnd}
+          linkedCount={editingLodging ? (lodgingDocs.get(editingLodging.id)?.length ?? 0) : 0}
+          onDelete={editingLodging ? () => handleDeleteLodging(editingLodging) : undefined}
+          onLinksChanged={handleLodgingLinksChanged}
           onClose={() => {
             setLodgingFormOpen(false)
             setEditingLodging(null)
           }}
           onSaved={handleLodgingSaved}
+        />
+      )}
+
+      {linkingLodging && (
+        <DocLinkSheet
+          tripId={tripId}
+          targetKind="lodging"
+          targetId={linkingLodging.id}
+          targetName={linkingLodging.name}
+          onChanged={handleLodgingLinksChanged}
+          onClose={() => setLinkingLodging(null)}
         />
       )}
 

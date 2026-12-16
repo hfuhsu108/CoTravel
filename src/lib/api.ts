@@ -1,7 +1,8 @@
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { storage } from './storage'
-import type { Profile, Trip, TripMember, TripWithMembers } from './types'
+import type { Profile, Trip, TripMember, TripPerson, TripWithMembers } from './types'
+import { listTripPeople } from './people'
 
 // 登入後確保 profile 存在（DB 觸發器是主要途徑，這裡是後備：補上觸發器尚未涵蓋的舊帳號）。
 // 用 ignoreDuplicates 只在缺漏時插入，不覆蓋既有資料（未來有個資編輯時不會被登入動作清掉）。
@@ -73,9 +74,23 @@ export async function getTripWithMembers(tripId: string): Promise<TripWithMember
     for (const p of (profiles ?? []) as Profile[]) profileById.set(p.id, p)
   }
 
+  // 旅伴名額（自訂顯示名稱）：讀不到（第 13 節 SQL 未跑、暫時錯誤）就退回帳號暱稱，不擋整趟旅程載入
+  let people: TripPerson[] = []
+  try {
+    people = await listTripPeople(tripId)
+  } catch (e) {
+    console.warn('[api] 讀取旅伴名額失敗，改用帳號暱稱', e)
+  }
+  const nameByUser = new Map(people.filter((p) => p.user_id).map((p) => [p.user_id as string, p.name]))
+
   return {
     ...trip,
-    members: trip.members.map((m) => ({ ...m, profile: profileById.get(m.user_id) ?? null })),
+    people,
+    members: trip.members.map((m) => ({
+      ...m,
+      profile: profileById.get(m.user_id) ?? null,
+      trip_name: nameByUser.get(m.user_id) ?? null,
+    })),
   }
 }
 

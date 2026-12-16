@@ -559,7 +559,7 @@ export default function TransitDetail({
         <div className="mt-2 flex flex-col gap-[10px]">
           {fromCoord && toCoord && (
             <Button variant={mode === 'custom' ? 'soft' : 'primary'} block onClick={openNavigation}>
-              <Icon name="directions" size={17} /> 開啟路線導航
+              <Icon name="directions" size={17} /> 開啟路線
             </Button>
           )}
 

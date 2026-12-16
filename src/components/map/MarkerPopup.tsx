@@ -5,7 +5,7 @@ import { googleMapsPlaceUrl, openExternal } from '../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
-import { formatDayChoice } from '../../lib/date'
+import DayChoiceGrid from './DayChoiceGrid'
 
 interface MarkerPopupProps {
   item: Item
@@ -118,7 +118,7 @@ export default function MarkerPopup({
                   onClick={() => setPickerOpen((o) => !o)}
                   className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95"
                 >
-                  <Icon name="plus" size={14} /> 排入某天
+                  <Icon name="plus" size={14} /> 排入行程
                 </button>
               ) : (
                 <button
@@ -126,7 +126,8 @@ export default function MarkerPopup({
                   onClick={onOpenDetail}
                   className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95"
                 >
-                  <Icon name="list" size={14} /> 看詳情
+                  {/* 資訊圖示：條列圖示留給「整日行程」（Codex 2026-12-16） */}
+                  <Icon name="info" size={14} /> 看詳情
                 </button>
               )}
               {hasCoord && (
@@ -139,33 +140,29 @@ export default function MarkerPopup({
                   }
                   className="flex items-center gap-1 rounded-[12px] bg-surface-2 px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95"
                 >
-                  <Icon name="directions" size={14} /> Google 地圖
+                  {/* 只開地點、不帶路線：用圖釘＋如實文字，轉向圖示留給真的開路線的交通詳情（使用者 2026-12-16 選定） */}
+                  <Icon name="pin" size={14} /> 在 Google 地圖開啟
                 </button>
               )}
             </div>
 
             {isBookmark && pickerOpen && (
-              <div className="mt-[10px] flex flex-wrap gap-2 border-t border-line pt-[10px]">
-                {days.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true)
-                      try {
-                        await onScheduleToDay(d.id)
-                      } finally {
-                        setBusy(false)
-                      }
-                    }}
-                    className={`num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-50 ${
-                      d.id === viewingDayId ? 'ring-2 ring-primary' : ''
-                    }`}
-                  >
-                    {formatDayChoice(d)}
-                  </button>
-                ))}
+              // 與書籤列表、詳情同一種日期格（使用者 2026-12-16 選定統一）
+              <div className="mt-[10px] rounded-lg bg-surface-2 p-[10px]">
+                <DayChoiceGrid
+                  days={days}
+                  currentDayId={item.day_id}
+                  viewingDayId={viewingDayId}
+                  busy={busy}
+                  onPick={async (id) => {
+                    setBusy(true)
+                    try {
+                      await onScheduleToDay(id)
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                />
               </div>
             )}
           </div>

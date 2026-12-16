@@ -2,7 +2,12 @@
 // 沿用 itinerary.ts 慣例：薄包裝 Supabase、出錯即 throw（訊息交給 errMessage 顯示）。
 // RLS 已限定只有該趟成員可讀寫（見 supabase/schema.sql 的 "members rw transports"）。
 import { supabase } from './supabase'
-import type { Item, TransitStep, Transport, TransportMode } from './types'
+import type { BookingRef, Item, TransitStep, Transport, TransportMode } from './types'
+
+// 讀取時一律回陣列：欄位未上線（undefined）或舊列（null）都當作沒有代號
+export function bookingRefsOf(t: Transport): BookingRef[] {
+  return Array.isArray(t.booking_refs) ? t.booking_refs.filter((r) => r && r.code) : []
+}
 
 export async function listTransports(tripId: string): Promise<Transport[]> {
   const { data, error } = await supabase.from('transports').select('*').eq('trip_id', tripId)
@@ -66,6 +71,8 @@ export interface UpsertTransportInput {
   arrive_terminal?: string | null
   steps?: TransitStep[] | null
   notes?: string | null
+  // 只有航班表單會帶；行程頁設定交通時省略，才不會把已填的代號蓋成空陣列
+  booking_refs?: BookingRef[]
 }
 
 // 以 (from_item_id, to_item_id) 為鍵 upsert：一段交通一列。
@@ -93,6 +100,7 @@ export async function upsertTransport(input: UpsertTransportInput): Promise<Tran
         arrive_terminal: input.arrive_terminal ?? null,
         steps: input.steps ?? null,
         notes: input.notes ?? null,
+        ...(input.booking_refs !== undefined ? { booking_refs: input.booking_refs } : {}),
       },
       { onConflict: 'from_item_id,to_item_id' },
     )

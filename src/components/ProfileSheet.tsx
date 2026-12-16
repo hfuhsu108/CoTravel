@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Sheet from './ui/Sheet'
+import Sheet, { SheetCloseButton } from './ui/Sheet'
 import Button from './ui/Button'
 import Avatar from './Avatar'
 import { useAuth } from '../lib/auth'
@@ -31,6 +31,9 @@ export default function ProfileSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet onClose={onClose}>
+      <div className="absolute right-[22px] top-[22px] z-10">
+        <SheetCloseButton onClick={onClose} />
+      </div>
       <div className="flex flex-col items-center gap-2 px-[22px] pb-1 pt-[14px]">
         <Avatar name={displayName} avatarUrl={avatarUrl} size={64} online />
         <h2 className="text-xl font-bold">{displayName}</h2>

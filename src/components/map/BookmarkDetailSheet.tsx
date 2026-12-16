@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import type { Day, Document, Item, TripMemberWithProfile } from '../../lib/types'
+import { memberName } from '../../lib/people'
 import { displayName, type ItemPatch } from '../../lib/itinerary'
 import { googleMapsPlaceUrl, kkdaySearchUrl, klookSearchUrl, openExternal } from '../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
@@ -15,7 +16,7 @@ import CategoryPicker from './detail/CategoryPicker'
 import { categoryOf } from '../../lib/placeCategory'
 import PlacePhoto from './PlacePhoto'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
-import { formatDayChoice } from '../../lib/date'
+import DayChoiceGrid from './DayChoiceGrid'
 import { bookmarkRemovalBlockedText, confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
 
 interface BookmarkDetailSheetProps {
@@ -159,7 +160,7 @@ export default function BookmarkDetailSheet({
             style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
           >
             <Avatar
-              name={author.profile?.display_name}
+              name={memberName(author, '')}
               avatarUrl={author.profile?.avatar_url}
               partner={author.user_id !== meId}
               size={30}
@@ -324,7 +325,8 @@ export default function BookmarkDetailSheet({
             className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
             style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
           >
-            <Icon name="directions" size={17} /> 導航
+            {/* 只開地點、不帶路線，所以不叫「導航」（使用者 2026-12-16 選定） */}
+            <Icon name="pin" size={17} /> 在 Google 地圖開啟
           </button>
         </div>
 
@@ -355,8 +357,8 @@ export default function BookmarkDetailSheet({
             onClick={() => setDayPickerOpen((o) => !o)}
             className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:opacity-50"
           >
-            <Icon name={scheduled ? 'move' : 'plus'} size={16} />
-            {scheduled ? '改排到…' : '加到行程'}
+            <Icon name={scheduled ? 'calendar' : 'plus'} size={16} />
+            {scheduled ? '改排日期' : '排入行程'}
           </button>
           {/* 已排入者不可從書籤刪除（lib/bookmarkRemoval），不放刪除鈕，改在下方說明怎麼做 */}
           {!scheduled && (
@@ -385,35 +387,23 @@ export default function BookmarkDetailSheet({
         {dayPickerOpen && (
           <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3">
             <div className="mb-2 text-[13px] font-bold text-ink-2">排到哪一天？</div>
-            {days.length === 0 ? (
-              <div className="text-[13px] text-ink-3">這趟還沒有天數可排</div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {days.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={busy || d.id === item.day_id}
-                    onClick={async () => {
-                      setBusy(true)
-                      try {
-                        await onScheduleToDay(d.id)
-                        setDayPickerOpen(false)
-                      } catch {
-                        // 失敗已由 MapTab 錯誤浮層顯示；day picker 維持開啟供重試
-                      } finally {
-                        setBusy(false)
-                      }
-                    }}
-                    className={`num rounded-full bg-white px-3 py-[6px] text-[13px] font-bold text-primary-deep shadow-1 active:scale-95 disabled:opacity-50 ${
-                      d.id === viewingDayId ? 'ring-2 ring-primary' : ''
-                    }`}
-                  >
-                    {formatDayChoice(d)}
-                  </button>
-                ))}
-              </div>
-            )}
+            <DayChoiceGrid
+              days={days}
+              currentDayId={item.day_id}
+              viewingDayId={viewingDayId}
+              busy={busy}
+              onPick={async (id) => {
+                setBusy(true)
+                try {
+                  await onScheduleToDay(id)
+                  setDayPickerOpen(false)
+                } catch {
+                  // 失敗已由 MapTab 錯誤浮層顯示；day picker 維持開啟供重試
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            />
           </div>
         )}
       </div>

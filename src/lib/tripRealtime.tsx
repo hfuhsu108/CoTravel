@@ -10,7 +10,7 @@ import {
 import { supabase } from './supabase'
 import { getTripWithMembers } from './api'
 import { getLatestForeignActivity } from './activity'
-import type { ActivityEntry, TripMemberWithProfile, TripWithMembers } from './types'
+import type { ActivityEntry, TripMemberWithProfile, TripPerson, TripWithMembers } from './types'
 
 // 即時同步（階段 6）：單一 channel 訂閱該 trip 的資料表變更。
 // 鐵律：事件 payload 一律不讀內容、只當「該表變了」的訊號 → bump tick，
@@ -58,8 +58,13 @@ export interface TripRealtimeValue {
   ticks: Record<TableKey, number>
   // 旅程本體（Provider 載一次；設定頁判斷「我是否建立者」用 created_by）
   trip: TripWithMembers | null
-  // 旅程成員（Provider 載一次，banner / 最近改動 / 清單分頁共用）
+  // 旅程成員（banner / 最近改動 / 清單分頁共用）；trip_name 為這趟的自訂顯示名稱
   members: TripMemberWithProfile[]
+  // 旅伴名額（設定頁改名、加入後選名稱、訂位代號標誰的）
+  people: TripPerson[]
+  // 名額變動（改名、認領）遞增：自己載成員的分頁（文件匣）據此重讀
+  peopleTick: number
+  reloadPeople: () => Promise<void>
   // 鈴鐺紅點：有比 lastSeen 新、且非自己的 activity
   unread: boolean
   // 對方最新改動（只由即時事件設定，驅動 banner；初始載入不彈舊訊息）
@@ -114,21 +119,40 @@ export function TripRealtimeProvider({
     }
   }, [tripId, meId])
 
-  // 成員資料：載一次（成員異動極罕見，不納入即時同步範圍）
-  useEffect(() => {
-    let active = true
-    getTripWithMembers(tripId)
-      .then((t) => {
-        if (active && t) {
-          setTrip(t)
-          setMembers(t.members)
-        }
-      })
-      .catch((e) => console.warn('[realtime] 載入成員失敗', e))
-    return () => {
-      active = false
+  const [people, setPeople] = useState<TripPerson[]>([])
+  const [peopleTick, setPeopleTick] = useState(0)
+
+  // 成員與名額一起讀（名稱要套到成員上）。成員本身異動極罕見；名額改名、認領則靠下方頻道即時更新
+  const reloadPeople = useCallback(async () => {
+    try {
+      const t = await getTripWithMembers(tripId)
+      if (!t) return
+      setTrip(t)
+      setMembers(t.members)
+      setPeople(t.people ?? [])
+    } catch (e) {
+      console.warn('[realtime] 載入成員失敗', e)
     }
   }, [tripId])
+
+  useEffect(() => {
+    void reloadPeople()
+  }, [reloadPeople])
+
+  // 名額另開一條頻道：第 13 節 SQL 未跑（表不在 publication）時訂閱失敗，不可連累主頻道其他表
+  useEffect(() => {
+    if (!tripId) return
+    const ch = supabase
+      .channel(`trip-people-${tripId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_people', filter: `trip_id=eq.${tripId}` }, () => {
+        void reloadPeople()
+        setPeopleTick((n) => n + 1)
+      })
+      .subscribe()
+    return () => {
+      void supabase.removeChannel(ch)
+    }
+  }, [tripId, reloadPeople])
 
   useEffect(() => {
     if (!tripId || !meId) return
@@ -189,7 +213,18 @@ export function TripRealtimeProvider({
 
   const dismissBanner = useCallback(() => setLatest(null), [])
 
-  const value: TripRealtimeValue = { ticks, trip, members, unread, latest, markSeen, dismissBanner }
+  const value: TripRealtimeValue = {
+    ticks,
+    trip,
+    members,
+    people,
+    peopleTick,
+    reloadPeople,
+    unread,
+    latest,
+    markSeen,
+    dismissBanner,
+  }
   return <TripRealtimeContext.Provider value={value}>{children}</TripRealtimeContext.Provider>
 }
 

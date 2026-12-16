@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import Sheet from '../ui/Sheet'
+import Sheet, { SheetCloseButton } from '../ui/Sheet'
 import Button from '../ui/Button'
 import Icon from '../Icon'
 import { errMessage } from '../../lib/errMessage'
@@ -76,14 +76,7 @@ export default function ListPickerSheet({
             <h2 className="text-xl font-bold">加入書籤</h2>
             <p className="mt-[2px] truncate text-[13px] text-ink-3">{placeName}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉"
-            className="flex h-8 w-8 flex-none items-center justify-center text-ink-3"
-          >
-            <Icon name="x" size={20} />
-          </button>
+          <SheetCloseButton onClick={onClose} />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto py-2">

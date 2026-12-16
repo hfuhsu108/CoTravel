@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useParams } from 'react-router-dom'
 import Icon, { type IconName } from '../components/Icon'
 import ActivityBanner from '../components/ActivityBanner'
+import ClaimPersonSheet from '../components/ClaimPersonSheet'
 import { useAuth } from '../lib/auth'
 import { TripRealtimeProvider } from '../lib/tripRealtime'
 
@@ -57,6 +58,8 @@ export default function TripMain() {
           <Outlet />
           <ActivityBanner />
         </main>
+        {/* 旅伴剛用邀請碼加入：選自己是哪個名額 */}
+        <ClaimPersonSheet />
       </div>
     </TripRealtimeProvider>
   )

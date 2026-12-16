@@ -1,4 +1,5 @@
 import { Fragment } from 'react'
+import EmptyState from '../ui/EmptyState'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import type { AreaCandidate, Day, Item, Transport } from '../../lib/types'
 import type { EffTime } from '../../lib/schedule'
@@ -105,7 +106,8 @@ export default function DaySidebar({
               aria-label={bookmarkCount > 0 ? `書籤，共 ${bookmarkCount} 筆` : '書籤'}
               className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-pink-deep shadow-1 active:scale-95"
             >
-              <Icon name="bookmark" size={18} />
+              {/* 實心：與收合時的書籤鈕同款（使用者 2026-12-16 選定） */}
+              <Icon name="bookmark" size={18} fill />
               {bookmarkCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -145,14 +147,13 @@ export default function DaySidebar({
 
       <div className="flex-1 overflow-y-auto px-4 pb-28 [scrollbar-width:none]">
         {items.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 pt-12 text-center">
-            <div className="ph mb-1 flex h-[110px] w-[150px] items-center justify-center rounded-xl">
-              <span className="ph-label">這天還沒有行程</span>
-            </div>
-            <p className="max-w-[230px] text-sm leading-[1.55] text-ink-2">
-              點「加項目」搜尋地點，或圈選區域放候選店家。
-            </p>
-          </div>
+          <EmptyState
+            icon="map"
+            title="這天還沒有行程"
+            hint="搜尋地點、從書籤排入，或圈選區域放候選店家。"
+            action={onAddItem ? { label: '加項目', icon: 'plus', onClick: onAddItem } : undefined}
+            className="pt-12"
+          />
         ) : (
           <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
             <div className="flex flex-col gap-2">

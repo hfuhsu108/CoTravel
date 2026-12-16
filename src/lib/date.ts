@@ -13,6 +13,35 @@ export function formatDayLabel(dateStr: string): string {
   return `${m}/${d} ${wd}`
 }
 
+// '2027-01-25' → '1/25(一)'（文件匣機票、住宿頁；使用者指定半形括號）
+export function formatDateParen(dateStr: string): string {
+  const { y, m, d } = parts(dateStr)
+  if (!y || !m || !d) return dateStr
+  return `${m}/${d}(${WEEKDAY[new Date(y, m - 1, d).getDay()]})`
+}
+
+// 'YYYY-MM-DD' 加減天數（本地曆法，不經 UTC 以免跨時區差一天）
+export function addDays(dateStr: string, n: number): string {
+  const { y, m, d } = parts(dateStr)
+  const dt = new Date(y, m - 1, d + n)
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+}
+
+// 兩日期相差天數（b - a）
+export function daysBetween(a: string, b: string): number {
+  const pa = parts(a)
+  const pb = parts(b)
+  return Math.round(
+    (new Date(pb.y, pb.m - 1, pb.d).getTime() - new Date(pa.y, pa.m - 1, pa.d).getTime()) / 86_400_000,
+  )
+}
+
+// 旅程第幾天（1 起算）；不在旅程範圍回 null
+export function tripDayIndex(dateStr: string, start: string | null, end: string | null): number | null {
+  if (!start || !end || dateStr < start || dateStr > end) return null
+  return daysBetween(start, dateStr) + 1
+}
+
 // 選日按鈕統一用「7/13 日 · Day 2」：只寫 Day N 時，使用者得自己換算是星期幾
 export function formatDayChoice(day: { date: string; day_index: number }): string {
   return `${formatDayLabel(day.date)} · Day ${day.day_index}`

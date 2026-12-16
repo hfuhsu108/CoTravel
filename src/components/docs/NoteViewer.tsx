@@ -5,7 +5,7 @@ import type { Document } from '../../lib/types'
 import { updateNote } from '../../lib/documents'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import Sheet, { confirmDiscard } from '../ui/Sheet'
+import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Button from '../ui/Button'
 import { inputClassName } from '../ui/Field'
 import { categoryLabel } from './docMeta'
@@ -84,14 +84,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite =
               {categoryLabel(doc.category)} · 備忘錄
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => confirmDiscard(dirty) && onClose()}
-            aria-label="關閉"
-            className="flex h-8 w-8 flex-none items-center justify-center text-ink-3"
-          >
-            <Icon name="x" size={20} />
-          </button>
+          <SheetCloseButton onClick={() => confirmDiscard(dirty) && onClose()} />
         </div>
 
         {error && (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Day } from '../../../lib/types'
-import { formatDayChoice } from '../../../lib/date'
 import Icon from '../../Icon'
+import DayChoiceGrid from '../DayChoiceGrid'
 
 interface MoveRemoveActionsProps {
   itemName: string
@@ -14,7 +14,7 @@ interface MoveRemoveActionsProps {
   onRemove: () => Promise<void>
 }
 
-// 「移到其他天」（展開日選）＋「移出這天」（已收藏才有）＋「刪除」（確認），PlaceDetail / AreaDetail 共用。
+// 「改排日期」（展開日選）＋「移出這天」（已收藏才有）＋「刪除」（確認），PlaceDetail / AreaDetail 共用。
 // 為什麼分開：從行程按「移除」多半只是這天不去，原本會連書籤整筆刪掉，使用者以為收藏還在。
 export default function MoveRemoveActions({
   itemName,
@@ -66,7 +66,7 @@ export default function MoveRemoveActions({
           onClick={() => setPickerOpen((o) => !o)}
           className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:opacity-50"
         >
-          <Icon name="move" size={16} /> 移到其他天
+          <Icon name="calendar" size={16} /> 改排日期
         </button>
         {bookmarked ? (
           <button
@@ -108,24 +108,13 @@ export default function MoveRemoveActions({
 
       {pickerOpen && (
         <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3">
-          <div className="mb-2 text-[13px] font-bold text-ink-2">移到哪一天？</div>
-          {otherDays.length === 0 ? (
-            <div className="text-[13px] text-ink-3">沒有其他天可移動</div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {otherDays.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(() => onMoveDay(d.id))}
-                  className="num rounded-full bg-white px-3 py-[6px] text-[13px] font-bold text-primary-deep shadow-1 active:scale-95 disabled:opacity-50"
-                >
-                  {formatDayChoice(d)}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="mb-2 text-[13px] font-bold text-ink-2">改排到哪一天？</div>
+          <DayChoiceGrid
+            days={days}
+            currentDayId={currentDayId}
+            busy={busy}
+            onPick={(id) => void run(() => onMoveDay(id))}
+          />
         </div>
       )}
     </>

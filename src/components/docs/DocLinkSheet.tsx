@@ -15,7 +15,7 @@ import {
 } from '../../lib/documents'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import Sheet from '../ui/Sheet'
+import Sheet, { SheetCloseButton } from '../ui/Sheet'
 import { categoryIcon, categoryLabel } from './docMeta'
 
 interface DocLinkSheetProps {
@@ -144,14 +144,7 @@ export default function DocLinkSheet({
       <div className="flex min-h-0 flex-col px-[22px] pb-[34px] pt-2">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-xl font-bold">連結文件</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉"
-            className="flex h-8 w-8 items-center justify-center text-ink-3"
-          >
-            <Icon name="x" size={20} />
-          </button>
+          <SheetCloseButton onClick={onClose} />
         </div>
 
         {error && (

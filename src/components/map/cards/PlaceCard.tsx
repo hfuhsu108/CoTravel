@@ -13,7 +13,7 @@ interface PlaceCardProps {
   selected: boolean
   eff?: EffTime // 有效時間（抵達/離開；推算值以淡色顯示）
   warnings?: string[] // 時間防呆提醒（含營業時間外/公休）；卡片直接顯示第一則
-  onSelect: () => void
+  onSelect?: () => void // 離線唯讀不傳：不顯示可點游標
 }
 
 // 定點卡（畫面 2 PlaceCard）：縮圖＋編號徽章、名稱、造訪時間 chip、清單 chip。
@@ -44,7 +44,7 @@ export default function PlaceCard({ item, n, selected, eff, warnings, onSelect }
   return (
     <div
       onClick={onSelect}
-      className="flex cursor-pointer items-center gap-[11px] rounded-lg bg-surface p-[10px] transition-shadow"
+      className={`flex items-center gap-[11px] rounded-lg bg-surface p-[10px] transition-shadow ${onSelect ? 'cursor-pointer' : ''}`}
       style={{ boxShadow: selected ? '0 0 0 2px var(--primary), var(--sh-2)' : 'var(--sh-1)' }}
     >
       <div className="relative flex-none">

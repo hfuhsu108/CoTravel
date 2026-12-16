@@ -1,4 +1,5 @@
 import type { Document, TripMemberWithProfile } from '../../lib/types'
+import { memberName } from '../../lib/people'
 import Icon from '../Icon'
 import Avatar from '../Avatar'
 import { categoryIcon, categoryLabel } from './docMeta'
@@ -42,7 +43,7 @@ export default function DocRow({
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-[6px]">
           <Avatar
-            name={uploader?.profile?.display_name}
+            name={memberName(uploader, '')}
             avatarUrl={uploader?.profile?.avatar_url}
             partner={uploader ? uploader.user_id !== meId : false}
             size={20}
@@ -56,7 +57,8 @@ export default function DocRow({
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full bg-line px-2 py-[2px] text-[11px] font-bold text-ink-2">
-                <Icon name="cloudoff" size={12} /> 這台未下載
+                {/* 只是還在雲端、沒存到這台，不是斷線：用一般雲朵 */}
+                <Icon name="cloud" size={12} /> 這台未下載
               </span>
             ))}
           {linkedCount > 0 && (

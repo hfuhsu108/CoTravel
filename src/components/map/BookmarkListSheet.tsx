@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
 import { confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
-import Sheet from '../ui/Sheet'
+import Sheet, { SheetCloseButton } from '../ui/Sheet'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
+import EmptyState from '../ui/EmptyState'
 import CategoryBadge, { CategoryPlaceholder } from './CategoryBadge'
-import { formatDayChoice } from '../../lib/date'
+import DayChoiceGrid from './DayChoiceGrid'
 import { BADGE_ORDER, badgeKeyOf, badgeOf, type BadgeKey } from '../../lib/placeCategory'
 
 import { normalizeTag, tagLabel } from '../../lib/bookmarkLists'
@@ -24,6 +25,7 @@ interface BookmarkListSheetProps {
   onRemove: (item: Item) => Promise<void> // 只會收到未排入者（整筆刪）
   onUpdateTags: (item: Item, tags: string[]) => Promise<void>
   viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
+  suspended?: boolean // 上面開著地點詳情：暫時隱形、讓底部導覽可直接點，返回時原樣回來
 }
 
 // 書籤列表：上方兩列固定篩選（類型、#標籤，可疊加），下方一個地點一張卡。
@@ -42,6 +44,7 @@ export default function BookmarkListSheet({
   onRemove,
   onUpdateTags,
   viewingDayId,
+  suspended = false,
 }: BookmarkListSheetProps) {
   const [catFilter, setCatFilter] = useState<BadgeKey | null>(null)
   const [groupFilter, setGroupFilter] = useState<string | null>(null)
@@ -110,12 +113,13 @@ export default function BookmarkListSheet({
 
   return (
     // 固定高度：篩選結果多寡不再讓面板伸縮、讓篩選鍵上下跳動
-    <Sheet onClose={onClose} className="h-[88%]">
+    <Sheet onClose={onClose} className="h-[88%]" suspended={suspended}>
       <div className="flex min-h-0 flex-1 flex-col px-[22px] pb-[28px] pt-1">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="text-xl font-bold">
             書籤 <span className="num text-ink-3">{bookmarks.length}</span>
           </h2>
+          <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onAddBookmark}
@@ -123,6 +127,8 @@ export default function BookmarkListSheet({
           >
             <Icon name="plus" size={15} /> 新增書籤
           </button>
+          <SheetCloseButton onClick={onClose} />
+          </div>
         </div>
         <p className="mb-3 text-[12.5px] text-ink-3">排進行程的地點都會在這裡；類型由 Google 自動判斷，可在詳情修改。</p>
         {info && (
@@ -197,14 +203,12 @@ export default function BookmarkListSheet({
 
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
           {bookmarks.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
-              <div className="ph ph-warm flex h-24 w-[120px] items-center justify-center rounded-lg">
-                <span className="ph-label">還沒有書籤</span>
-              </div>
-              <p className="text-[14px] leading-[1.5] text-ink-3">
-                在地圖搜尋或點地標，按「加入書籤」收藏想去的地方。
-              </p>
-            </div>
+            <EmptyState
+              icon="bookmark"
+              title="還沒有書籤"
+              hint="想去但還沒排進哪天的地方，都先收在這裡。"
+              action={{ label: '新增書籤', icon: 'plus', onClick: onAddBookmark }}
+            />
           ) : shown.length === 0 ? (
             <div className="flex flex-col items-center gap-3 px-5 py-10 text-center">
               <p className="text-[14px] font-bold text-ink-2">{noMatchText}</p>
@@ -342,14 +346,23 @@ function BookmarkRow({
           >
             {displayName(item)}
           </button>
+          {/* 丁案（使用者 2026-12-16 選定）：日期晶片本身就是改日期的按鈕，標籤列尾端「＋標籤」，
+              不再另放一排按鈕——卡片高度接近行程頁，所有操作一下就到 */}
           <div className="mt-[3px] flex flex-wrap items-center gap-[6px]">
-            <span
-              className={`rounded-full px-[9px] py-[2px] text-[11px] font-bold ${
-                scheduled ? 'bg-primary-soft text-primary-deep' : 'bg-pink-soft text-pink-deep'
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPanel((p) => (p === 'day' ? null : 'day'))}
+              aria-expanded={panel === 'day'}
+              aria-label={scheduled ? `Day ${dayIndex}，改排日期` : '排入行程'}
+              className={`num inline-flex min-h-[24px] items-center gap-1 rounded-full px-[9px] py-[3px] text-[11.5px] font-bold active:scale-95 disabled:opacity-60 ${
+                scheduled ? 'bg-primary-soft text-primary-deep' : 'bg-primary text-white'
               }`}
             >
-              {scheduled ? `Day ${dayIndex}` : '未排入'}
-            </span>
+              <Icon name={scheduled ? 'calendar' : 'plus'} size={11} />
+              {scheduled ? `Day ${dayIndex}` : '排入行程'}
+              <Icon name="chevD" size={9} />
+            </button>
             {item.tags.map((t) => (
               <span
                 key={t}
@@ -368,10 +381,31 @@ function BookmarkRow({
                 </button>
               </span>
             ))}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setPanel((p) => (p === 'tag' ? null : 'tag'))}
+              aria-expanded={panel === 'tag'}
+              aria-label="加標籤"
+              className="inline-flex min-h-[24px] items-center gap-1 rounded-full border border-dashed border-line-strong bg-surface px-[9px] py-[2px] text-[11.5px] font-bold text-ink-3 active:scale-95 disabled:opacity-60"
+            >
+              <Icon name="plus" size={9} /> 標籤
+            </button>
           </div>
         </div>
-        {/* 已排入者不可從書籤刪除，乾脆不放垃圾桶（按了只會被擋），改在下方提供「查看當天」 */}
-        {!scheduled && (
+        {/* 右側：已排入放「查看當天」小地圖鈕；未排入放垃圾桶（已排入者不可從書籤刪除，按了只會被擋） */}
+        {scheduled ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onViewDay(item)}
+            aria-label={`查看 Day ${dayIndex} 行程`}
+            title="查看當天"
+            className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-surface-2 text-primary-deep active:scale-90 disabled:opacity-50"
+          >
+            <Icon name="map" size={16} />
+          </button>
+        ) : (
           <button
             type="button"
             disabled={busy}
@@ -381,36 +415,6 @@ function BookmarkRow({
             className="flex h-10 w-10 flex-none items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
           >
             <Icon name="trash" size={17} />
-          </button>
-        )}
-      </div>
-
-      <div className="mt-[10px] flex items-center gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setPanel((p) => (p === 'tag' ? null : 'tag'))}
-          className="flex items-center gap-1 rounded-[12px] bg-line px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95 disabled:opacity-60"
-        >
-          <Icon name="tag" size={14} /> 標籤
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setPanel((p) => (p === 'day' ? null : 'day'))}
-          className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95 disabled:opacity-60"
-        >
-          <Icon name={scheduled ? 'move' : 'plus'} size={14} />
-          {scheduled ? '改排到…' : '加到行程'}
-        </button>
-        {scheduled && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onViewDay(item)}
-            className="flex items-center gap-1 rounded-[12px] bg-primary-soft px-3 py-[7px] text-[13px] font-bold text-primary-deep active:scale-95 disabled:opacity-60"
-          >
-            <Icon name="map" size={14} /> 查看當天
           </button>
         )}
       </div>
@@ -452,26 +456,19 @@ function BookmarkRow({
       )}
 
       {panel === 'day' && (
-        <div className="mt-[10px] flex flex-wrap gap-2 border-t border-line pt-[10px]">
-          {days.length === 0 && <span className="text-[12.5px] text-ink-3">這趟還沒有天數可排</span>}
-          {days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              disabled={busy || d.id === item.day_id}
-              onClick={() =>
-                run(async () => {
-                  await onScheduleToDay(item, d.id)
-                  setPanel(null)
-                })
-              }
-              className={`num rounded-full bg-primary-soft px-3 py-[5px] text-[12.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-40 ${
-                d.id === viewingDayId ? 'ring-2 ring-primary' : ''
-              }`}
-            >
-              {formatDayChoice(d)}
-            </button>
-          ))}
+        <div className="mt-[10px] rounded-lg bg-surface-2 p-[10px]">
+          <DayChoiceGrid
+            days={days}
+            currentDayId={item.day_id}
+            viewingDayId={viewingDayId}
+            busy={busy}
+            onPick={(id) =>
+              void run(async () => {
+                await onScheduleToDay(item, id)
+                setPanel(null)
+              })
+            }
+          />
         </div>
       )}
     </div>

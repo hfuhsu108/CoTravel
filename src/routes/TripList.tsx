@@ -253,11 +253,11 @@ export default function TripList() {
         <button
           type="button"
           onClick={() => setSheet('new')}
-          className="absolute bottom-[30px] right-[18px] z-[42] flex h-[60px] w-[60px] items-center justify-center rounded-[21px] bg-primary text-white active:scale-[0.93]"
-          style={{ boxShadow: '0 10px 26px rgba(122,108,240,0.45)' }}
+          // 與旅程內文件、清單的新增鍵同形同大（56px 圓形，使用者 2026-12-16 選定）
+          className="absolute bottom-6 right-5 z-[42] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
           aria-label="建立新旅程"
         >
-          <Icon name="plus" size={28} />
+          <Icon name="plus" size={24} />
         </button>
       )}
 

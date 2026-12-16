@@ -56,7 +56,7 @@ import { useOnline } from '../../lib/useOnline'
 import { getSnapshot, saveSnapshot } from '../../lib/offline/itineraryCache'
 import type { AreaCandidate, BookmarkList, Day, Item, Transport, TripWithMembers } from '../../lib/types'
 import Icon from '../../components/Icon'
-import Sheet from '../../components/ui/Sheet'
+import Sheet, { SheetCloseButton } from '../../components/ui/Sheet'
 import TripMap from '../../components/map/TripMap'
 import MapTopBar from '../../components/map/MapTopBar'
 import DayTabs from '../../components/map/DayTabs'
@@ -93,7 +93,7 @@ export default function MapTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
-  const { ticks, unread, markSeen } = useTripRealtime()
+  const { ticks, unread, markSeen, members: liveMembers } = useTripRealtime()
   const isWide = useIsWide() // 寬螢幕：地圖左側常駐 + 當日行程右欄（決策 1）
   const online = useOnline() // 階段 7：離線時改顯唯讀快取行程（地圖需網路）
 
@@ -984,7 +984,7 @@ export default function MapTab() {
               <MapTopBar
                 tripName={trip.name}
                 dateRange={formatRange(trip.start_date, trip.end_date)}
-                members={trip.members}
+                members={liveMembers.length > 0 ? liveMembers : trip.members}
                 meId={meId}
                 unread={unread}
                 onBell={() => setNotifOpen(true)}
@@ -1087,10 +1087,20 @@ export default function MapTab() {
               <button
                 type="button"
                 onClick={() => setBookmarkOpen(true)}
-                aria-label={`書籤（${bookmarkList.length}）`}
-                className="flex w-[50px] items-center justify-center rounded-lg bg-surface text-pink-deep shadow-3 active:scale-95"
+                aria-label={bookmarkList.length > 0 ? `書籤，共 ${bookmarkList.length} 筆` : '書籤'}
+                className="relative flex w-[50px] items-center justify-center rounded-lg bg-surface text-pink-deep shadow-3 active:scale-95"
               >
+                {/* 與展開時的書籤鈕同款：一律實心＋數量（0 筆不顯示）；空心／實心只留給「這個地點已收藏」
+                    （使用者 2026-12-16 選定） */}
                 <Icon name="bookmark" size={19} fill />
+                {bookmarkList.length > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="num absolute -right-[5px] -top-[5px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink px-1 text-[10px] font-extrabold text-ink"
+                  >
+                    {bookmarkList.length}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -1139,7 +1149,7 @@ export default function MapTab() {
             item={detailItem}
             candidates={candidatesByItem.get(detailItem.id) ?? []}
             days={days}
-            members={trip.members}
+            members={liveMembers.length > 0 ? liveMembers : trip.members}
             meId={meId}
             stationLabel={stationLabelFor(detailItem)}
             tripTz={tripTz}
@@ -1200,7 +1210,7 @@ export default function MapTab() {
         {notifOpen && trip && (
           <NotificationsSheet
             tripId={tripId}
-            members={trip.members}
+            members={liveMembers.length > 0 ? liveMembers : trip.members}
             meId={meId}
             onClose={() => setNotifOpen(false)}
             onLoaded={markSeen}
@@ -1214,6 +1224,7 @@ export default function MapTab() {
             days={days}
             viewingDayId={currentDayId}
             knownTags={knownTags}
+            suspended={!!bookmarkDetailItem}
             onClose={() => setBookmarkOpen(false)}
             onAddBookmark={() => {
               setBookmarkOpen(false)
@@ -1240,7 +1251,7 @@ export default function MapTab() {
             item={bookmarkDetailItem}
             days={days}
             viewingDayId={currentDayId}
-            members={trip.members}
+            members={liveMembers.length > 0 ? liveMembers : trip.members}
             meId={meId}
             candidateNames={candidates.filter((c) => c.item_id === bookmarkDetailItem.id).map((c) => c.name)}
             onClose={() => setBookmarkDetailId(null)}
@@ -1267,7 +1278,10 @@ export default function MapTab() {
         {addMenuOpen && (
           <Sheet onClose={() => setAddMenuOpen(false)}>
             <div className="min-h-0 overflow-y-auto px-[22px] pb-[34px] pt-2">
-              <h2 className="mb-4 text-xl font-bold">加什麼？</h2>
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-xl font-bold">加什麼？</h2>
+                <SheetCloseButton onClick={() => setAddMenuOpen(false)} />
+              </div>
               <div className="flex flex-col gap-3">
                 <button
                   type="button"

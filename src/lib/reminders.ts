@@ -13,9 +13,10 @@ export interface TemplateInfo {
 export const REMINDER_TEMPLATES: TemplateInfo[] = [
   { id: 'restaurant', label: '餐廳訂位', icon: 'food', defaultOffset: 1440 },
   { id: 'checkin', label: '線上劃位', icon: 'planeDep', defaultOffset: 1440 },
-  { id: 'airport_arrival', label: '機場提早抵達', icon: 'car', defaultOffset: 180 },
+  // 機場提早抵達用時鐘：汽車留給開車／叫車；退房用床：與住宿分類、住宿卡一致（使用者 2026-12-16 選定）
+  { id: 'airport_arrival', label: '機場提早抵達', icon: 'clock', defaultOffset: 180 },
   { id: 'boarding', label: '登機提醒', icon: 'plane', defaultOffset: 120 },
-  { id: 'checkout', label: '退房提醒', icon: 'hotel', defaultOffset: 60 },
+  { id: 'checkout', label: '退房提醒', icon: 'bed', defaultOffset: 60 },
   { id: 'custom', label: '自訂', icon: 'bell', defaultOffset: 60 },
 ]
 

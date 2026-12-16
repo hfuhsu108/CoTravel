@@ -1,4 +1,5 @@
 import { Fragment, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import DayTabs from './DayTabs'
 import type { AreaCandidate, Day, Item, Transport, TripWithMembers } from '../../lib/types'
 import { computeDaySchedule } from '../../lib/schedule'
@@ -35,6 +36,7 @@ export default function OfflineItinerary({
   currentDayId,
   onSelectDay,
 }: OfflineItineraryProps) {
+  const navigate = useNavigate()
   const candidatesByItem = useMemo(() => {
     const m = new Map<string, AreaCandidate[]>()
     for (const c of candidates) {
@@ -79,7 +81,16 @@ export default function OfflineItinerary({
     <div className="flex h-full flex-col bg-bg">
       {/* 標題列：旅程名 + 日期 + 離線徽章 */}
       <div className="flex flex-none items-start justify-between px-4 pb-2 pt-3">
-        <div className="min-w-0">
+        {/* 離線版原本沒有返回鍵，困在這趟回不了旅程列表（Codex 2026-12-16）；同線上地圖頂列的返回鍵 */}
+        <button
+          type="button"
+          onClick={() => navigate('/trips')}
+          aria-label="返回旅程列表"
+          className="-ml-2 mr-1 flex h-10 w-10 flex-none items-center justify-center rounded-[13px] text-ink-2 active:bg-surface-2"
+        >
+          <Icon name="back" size={20} />
+        </button>
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-[22px] font-bold tracking-[-0.02em]">{trip?.name ?? '行程'}</h1>
           {dateRange && <div className="num text-[12.5px] font-semibold text-ink-3">{dateRange}</div>}
         </div>
@@ -126,9 +137,10 @@ export default function OfflineItinerary({
             </p>
           </div>
         ) : (
-          // pointer-events-none：唯讀模式下卡片/候選勾選不吃點擊也不播按壓動畫，
-          // 與可互動版明確區隔（handler 全為 noop，看起來能點卻沒反應像當機）
-          <div className="pointer-events-none flex flex-col gap-2">
+          // 唯讀：離線可以看、修改才停用。區域仍可展開看候選店家（勾選框唯讀）；
+          // 交通列與卡片不傳點擊處理，改為不可點的樣式，而非整段 pointer-events-none
+          // ——那樣連展開都被擋掉，鍵盤卻還能觸發，兩種操作結果不一致（Codex 2026-12-16）
+          <div className="flex flex-col gap-2">
             {dayItems.map((it, idx) => {
               const next = dayItems[idx + 1]
               const hasCoord = (i: Item) => i.lat != null && i.lng != null
@@ -143,8 +155,8 @@ export default function OfflineItinerary({
                       item={it}
                       candidates={candidatesByItem.get(it.id) ?? []}
                       selected={false}
-                      onSelect={noop}
                       onToggleCandidate={noop}
+                      readOnly
                     />
                   ) : (
                     <PlaceCard
@@ -152,14 +164,12 @@ export default function OfflineItinerary({
                       n={numberOf.get(it.id) ?? 0}
                       selected={false}
                       eff={daySchedule.get(it.id)}
-                      onSelect={noop}
                     />
                   )}
                   {showTransit && (
                     <TransitRow
                       transport={transport}
                       latestDeparture={daySchedule.get(it.id)?.latestDeparture ?? null}
-                      onClick={noop}
                     />
                   )}
                 </Fragment>

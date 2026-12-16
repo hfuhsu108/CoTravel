@@ -35,11 +35,23 @@ export interface TripMember {
 // 成員 + 其個人資料（列表顯示頭像/暱稱用）
 export interface TripMemberWithProfile extends TripMember {
   profile: Profile | null
+  trip_name?: string | null // 這趟旅程的自訂顯示名稱（trip_people.name）；顯示一律用 memberName()
+}
+
+// 旅伴名額（對應 docs/03 的 trip_people）：每趟兩個，旅伴未加入時 user_id 為 null
+export interface TripPerson {
+  id: string
+  trip_id: string
+  name: string
+  user_id: string | null
+  sort: number
 }
 
 // 旅程 + 成員（畫面 1 主要型別）
 export interface TripWithMembers extends Trip {
   members: TripMemberWithProfile[]
+  // 旅伴名額：只有 getTripWithMembers 會帶；旅程列表與舊的離線快照沒有
+  people?: TripPerson[]
 }
 
 // ---- 行程核心（階段 2；對應 docs/03 的 days / items / area_candidates） ----
@@ -154,8 +166,16 @@ export interface Transport {
   depart_terminal: string | null // 出發航廈（航班）
   arrive_terminal: string | null // 抵達航廈（航班）
   steps: TransitStep[] | null // 路線步驟摘要（多路線選定後存）
+  // 航班訂位代號；欄位上線前（schema.sql 第 12 節未跑）讀到的是 undefined
+  booking_refs?: BookingRef[] | null
   notes: string | null
   created_at: string
+}
+
+// 訂位代號：一航班可多個（兩人分開訂），同一代號可跨多航班（來回、轉機）
+export interface BookingRef {
+  code: string
+  who: 'both' | string // 'both'＝兩人共用；否則為成員 user_id
 }
 
 // ---- 住宿（對應 docs/03 的 lodgings）：自動在對應日期頭尾建住宿 items（items.lodging_id） ----

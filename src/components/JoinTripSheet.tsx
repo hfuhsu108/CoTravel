@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Sheet from './ui/Sheet'
+import Sheet, { SheetCloseButton } from './ui/Sheet'
 import Button from './ui/Button'
 import Field, { inputClassName } from './ui/Field'
 import Icon from './Icon'
@@ -40,14 +40,7 @@ export default function JoinTripSheet({ onClose, onJoined }: JoinTripSheetProps)
     <Sheet onClose={onClose}>
       <div className="flex items-center justify-between px-[22px] pt-[6px]">
         <h2 className="text-xl font-bold">用邀請碼加入</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex h-9 w-9 items-center justify-center text-ink-2"
-          aria-label="關閉"
-        >
-          <Icon name="x" size={20} />
-        </button>
+        <SheetCloseButton onClick={onClose} />
       </div>
       <div className="min-h-0 overflow-y-auto px-[22px] pb-[34px] pt-[18px]">
         <Field label="旅伴給你的 6 碼邀請碼">

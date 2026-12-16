@@ -13,8 +13,12 @@ import {
 import { logActivity } from '../../lib/activity'
 import { errMessage } from '../../lib/errMessage'
 import type { Checklist, ChecklistItem } from '../../lib/types'
+import { memberName } from '../../lib/people'
 import Icon from '../../components/Icon'
 import Avatar from '../../components/Avatar'
+import EmptyState from '../../components/ui/EmptyState'
+import TripCrumb from '../../components/TripCrumb'
+import { recall, remember } from '../../lib/tabMemory'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
 import ChecklistCard from '../../components/checklists/ChecklistCard'
@@ -38,7 +42,9 @@ export default function ChecklistsTab() {
   const [error, setError] = useState<string | null>(null)
   const [undoArchive, setUndoArchive] = useState<Checklist | null>(null)
   const dismissUndoArchive = useCallback(() => setUndoArchive(null), [])
-  const [openId, setOpenId] = useState<string | null>(null)
+  // 記住開著的那份：已被刪掉時 openList 會是 null，自然回到卡片牆
+  const [openId, setOpenId] = useState<string | null>(() => recall('openChecklist', tripId))
+  useEffect(() => remember('openChecklist', tripId, openId), [tripId, openId])
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
   const [viewArchived, setViewArchived] = useState(false)
 
@@ -93,6 +99,16 @@ export default function ChecklistsTab() {
   const editCountRef = useRef(0)
   // 本次新建、還沒決定去留的那份：離開時若有內容才寫「新增」通知
   const createdIdRef = useRef<string | null>(null)
+
+  // 不按左上返回、直接切分頁或按瀏覽器上一頁離開，元件會整個卸載，handleBack 不會跑，
+  // 留下「（空白）」卡（Codex 2026-12-16）。卸載時補做同一個清理，只針對自己這次建立的那份。
+  useEffect(
+    () => () => {
+      const id = createdIdRef.current
+      if (id) void discardIfStillBlank(tripId, id)
+    },
+    [tripId],
+  )
 
   function flushEditActivity(list: Checklist) {
     const n = editCountRef.current
@@ -270,8 +286,10 @@ export default function ChecklistsTab() {
 
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
+      {/* 封存檢視有自己的返回鍵，不再疊一層旅程名（同設定頁子畫面） */}
+      <div className="flex-none px-4 pt-1">{viewArchived ? <div className="h-7" /> : <TripCrumb />}</div>
       {/* appbar：標題 + 封存入口 + 兩人頭像（清單一律共同編輯，不分你我） */}
-      <div className="flex flex-none items-center justify-between gap-2 px-4 pb-[10px] pt-3">
+      <div className="flex flex-none items-center justify-between gap-2 px-4 pb-[10px]">
         <div className="flex min-w-0 items-center gap-1">
           {viewArchived && (
             <button
@@ -300,14 +318,14 @@ export default function ChecklistsTab() {
           )}
           <div className="flex">
             <Avatar
-              name={me?.profile?.display_name}
+              name={memberName(me, '')}
               avatarUrl={me?.profile?.avatar_url}
               size={32}
               ring
             />
             {partner && (
               <Avatar
-                name={partner.profile?.display_name}
+                name={memberName(partner, '')}
                 avatarUrl={partner.profile?.avatar_url}
                 partner
                 size={32}
@@ -326,19 +344,17 @@ export default function ChecklistsTab() {
       {/* pb 留出 FAB 的高度，最後一張卡才不會被圓鈕蓋住（同文件匣） */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-[2px]">
         {visible.length === 0 ? (
-          <div className="px-5 py-12 text-center text-[14px] leading-[1.7] text-ink-3">
-            {viewArchived ? (
-              '沒有封存的清單。'
-            ) : (
-              <>
-                還沒有清單。
-                <br />
-                按右下角「＋」建立行李、伴手禮
-                <br />
-                或任何你們要一起完成的清單。
-              </>
-            )}
-          </div>
+          viewArchived ? (
+            <div className="px-5 py-12 text-center text-[14px] leading-[1.7] text-ink-3">沒有封存的清單。</div>
+          ) : (
+            <EmptyState
+              icon="checklist"
+              title="還沒有清單"
+              hint="行李、伴手禮，或任何你們要一起完成的事。"
+              action={{ label: '建立清單', icon: 'plus', onClick: () => void handleCreate() }}
+              className="py-12"
+            />
+          )
         ) : viewArchived ? (
           <CardGrid
             lists={visible}
@@ -406,6 +422,19 @@ export default function ChecklistsTab() {
 // 無標題的清單在通知句與確認框裡要有個稱呼
 function listLabel(list: Checklist): string {
   return list.title.trim() || '（無標題）'
+}
+
+// 卸載後的清理：畫面狀態已不可靠，重抓資料庫再判斷——旅伴可能剛好寫進這份，不可誤刪對方內容。
+// 失敗只記錄：最壞情況是留下一張空卡，使用者仍可手動刪
+async function discardIfStillBlank(tripId: string, listId: string) {
+  try {
+    const [ls, its] = await Promise.all([listChecklists(tripId), listAllChecklistItems(tripId)])
+    const list = ls.find((l) => l.id === listId)
+    if (!list) return
+    if (isBlank(list, its.filter((i) => i.checklist_id === listId))) await removeChecklist(listId)
+  } catch (e) {
+    console.warn('[checklists] 離開時清理空白清單失敗', e)
+  }
 }
 
 // 標題與內容都空白 → 視為使用者沒真的寫什麼
