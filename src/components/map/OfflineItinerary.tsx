@@ -1,10 +1,9 @@
 import { Fragment, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
 import DayTabs from './DayTabs'
+import TripHeader from '../TripHeader'
 import type { AreaCandidate, Day, Item, Transport, TripWithMembers } from '../../lib/types'
 import { computeDaySchedule } from '../../lib/schedule'
 import { tzForCoords } from '../../lib/time'
-import { formatRange } from '../../lib/date'
 import Icon from '../Icon'
 import PlaceCard from './cards/PlaceCard'
 import AreaCard from './cards/AreaCard'
@@ -36,7 +35,6 @@ export default function OfflineItinerary({
   currentDayId,
   onSelectDay,
 }: OfflineItineraryProps) {
-  const navigate = useNavigate()
   const candidatesByItem = useMemo(() => {
     const m = new Map<string, AreaCandidate[]>()
     for (const c of candidates) {
@@ -74,26 +72,16 @@ export default function OfflineItinerary({
   const points = dayItems.filter((i) => i.type === 'point')
   const numberOf = new Map(points.map((p, i) => [p.id, i + 1]))
 
-  const dateRange = formatRange(trip?.start_date ?? null, trip?.end_date ?? null)
   const hasCache = !!trip && days.length > 0
 
   return (
     <div className="flex h-full flex-col bg-bg">
-      {/* 標題列：旅程名 + 日期 + 離線徽章 */}
-      <div className="flex flex-none items-start justify-between px-4 pb-2 pt-3">
-        {/* 離線版原本沒有返回鍵，困在這趟回不了旅程列表（Codex 2026-12-16）；同線上地圖頂列的返回鍵 */}
-        <button
-          type="button"
-          onClick={() => navigate('/trips')}
-          aria-label="返回旅程列表"
-          className="-ml-2 mr-1 flex h-10 w-10 flex-none items-center justify-center rounded-[13px] text-ink-2 active:bg-surface-2"
-        >
-          <Icon name="back" size={20} />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] font-bold tracking-[-0.02em]">{trip?.name ?? '行程'}</h1>
-          {dateRange && <div className="num text-[12.5px] font-semibold text-ink-3">{dateRange}</div>}
-        </div>
+      {/* 頂列與其他分頁共用（旅程名切換、頭像、最近改動；使用者 2026-12-17 選定方案丙），下面是頁名＋離線徽章 */}
+      <div className="flex-none px-4 pt-2">
+        <TripHeader variant="page" />
+      </div>
+      <div className="flex flex-none items-center justify-between px-4 pb-2">
+        <h1 className="truncate text-[26px] font-bold tracking-[-0.02em]">行程</h1>
         <span
           className="ml-2 inline-flex flex-none items-center gap-[6px] rounded-[13px] border px-3 py-2 text-[12.5px] font-bold"
           style={{ color: 'var(--warn-ink)', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }}

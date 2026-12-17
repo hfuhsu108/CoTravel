@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { DateTime } from 'luxon'
 import Icon, { type IconName } from '../../components/Icon'
-import TripCrumb from '../../components/TripCrumb'
+import TripHeader from '../../components/TripHeader'
 import { usePwa } from '../../lib/pwa/PwaProvider'
 import PushSettingRow from '../../components/PushSettingRow'
 import TripSettingsPanel from './settings/TripSettingsPanel'
@@ -101,8 +101,8 @@ export default function SettingsTab() {
 
     return (
       <div className="flex h-full flex-col lg:mx-auto lg:w-full lg:max-w-[720px]">
-        <div className="flex-none px-4 pb-2 pt-1">
-          <TripCrumb />
+        <div className="flex-none px-4 pb-2 pt-2">
+          <TripHeader variant="page" />
           <h1 className="text-[26px] font-bold tracking-[-0.02em]">設定</h1>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-2">
@@ -157,7 +157,10 @@ export default function SettingsTab() {
 
   return (
     <div className="flex h-full flex-col lg:mx-auto lg:w-full lg:max-w-[720px]">
-      <div className="flex flex-none items-center gap-2 px-3 pb-2 pt-3">
+      <div className="flex-none px-4 pt-2">
+        <TripHeader variant="page" />
+      </div>
+      <div className="flex flex-none items-center gap-2 px-3 pb-2 pt-1">
         <button
           type="button"
           // 內部返回不經路由，useBlocker 攔不到；要自己問同一個未存判斷

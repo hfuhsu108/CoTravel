@@ -5,6 +5,7 @@ import { useTripRealtime } from '../../lib/tripRealtime'
 import {
   copyChecklist,
   createChecklist,
+  deleteChecklistIfBlank,
   listAllChecklistItems,
   listChecklists,
   removeChecklist,
@@ -13,11 +14,9 @@ import {
 import { logActivity } from '../../lib/activity'
 import { errMessage } from '../../lib/errMessage'
 import type { Checklist, ChecklistItem } from '../../lib/types'
-import { memberName } from '../../lib/people'
 import Icon from '../../components/Icon'
-import Avatar from '../../components/Avatar'
 import EmptyState from '../../components/ui/EmptyState'
-import TripCrumb from '../../components/TripCrumb'
+import TripHeader from '../../components/TripHeader'
 import { recall, remember } from '../../lib/tabMemory'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
@@ -32,7 +31,7 @@ export default function ChecklistsTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
-  const { members, ticks } = useTripRealtime()
+  const { ticks } = useTripRealtime()
 
   const [lists, setLists] = useState<Checklist[]>([])
   const [items, setItems] = useState<ChecklistItem[]>([])
@@ -47,9 +46,6 @@ export default function ChecklistsTab() {
   useEffect(() => remember('openChecklist', tripId, openId), [tripId, openId])
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
   const [viewArchived, setViewArchived] = useState(false)
-
-  const me = members.find((m) => m.user_id === meId)
-  const partner = members.find((m) => m.user_id !== meId)
 
   async function loadAll(silent = false) {
     if (!silent) setLoading(true)
@@ -133,16 +129,16 @@ export default function ChecklistsTab() {
 
   async function handleBack(list: Checklist, listItems: ChecklistItem[]) {
     setOpenId(null)
-    if (isBlank(list, listItems)) {
-      // 標題與內容都空 → 不留空殼卡
+    // 只清「這台這次新建」的空白清單，且與切分頁走同一套：重讀資料庫＋資料庫端鎖住後再確認空白
+    // （Codex 2026-12-16 晚間複審 #2：原本用本機畫面判斷就刪，旅伴剛寫入的標題會被連帶刪掉）
+    if (createdIdRef.current === list.id && isBlank(list, listItems)) {
       editCountRef.current = 0
       createdIdRef.current = null
-      setLists((ls) => ls.filter((l) => l.id !== list.id))
-      setItems((its) => its.filter((i) => i.checklist_id !== list.id))
-      try {
-        await removeChecklist(list.id)
-      } catch (e) {
-        setError(errMessage(e))
+      const removed = await discardIfStillBlank(tripId, list.id)
+      if (removed) {
+        setLists((ls) => ls.filter((l) => l.id !== list.id))
+        setItems((its) => its.filter((i) => i.checklist_id !== list.id))
+      } else {
         void loadAll(true)
       }
       return
@@ -286,9 +282,11 @@ export default function ChecklistsTab() {
 
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
-      {/* 封存檢視有自己的返回鍵，不再疊一層旅程名（同設定頁子畫面） */}
-      <div className="flex-none px-4 pt-1">{viewArchived ? <div className="h-7" /> : <TripCrumb />}</div>
-      {/* appbar：標題 + 封存入口 + 兩人頭像（清單一律共同編輯，不分你我） */}
+      {/* 頂列與其他分頁共用（旅程名切換、兩人頭像、最近改動；使用者 2026-12-17 選定方案丙） */}
+      <div className="flex-none px-4 pt-2">
+        <TripHeader variant="page" />
+      </div>
+      {/* appbar：標題 + 封存入口（頭像已在頂列，不重複） */}
       <div className="flex flex-none items-center justify-between gap-2 px-4 pb-[10px]">
         <div className="flex min-w-0 items-center gap-1">
           {viewArchived && (
@@ -316,24 +314,6 @@ export default function ChecklistsTab() {
               <Icon name="archive" size={17} />
             </button>
           )}
-          <div className="flex">
-            <Avatar
-              name={memberName(me, '')}
-              avatarUrl={me?.profile?.avatar_url}
-              size={32}
-              ring
-            />
-            {partner && (
-              <Avatar
-                name={memberName(partner, '')}
-                avatarUrl={partner.profile?.avatar_url}
-                partner
-                size={32}
-                ring
-                className="-ml-[9px]"
-              />
-            )}
-          </div>
         </div>
       </div>
 
@@ -424,16 +404,19 @@ function listLabel(list: Checklist): string {
   return list.title.trim() || '（無標題）'
 }
 
-// 卸載後的清理：畫面狀態已不可靠，重抓資料庫再判斷——旅伴可能剛好寫進這份，不可誤刪對方內容。
-// 失敗只記錄：最壞情況是留下一張空卡，使用者仍可手動刪
-async function discardIfStillBlank(tripId: string, listId: string) {
+// 離開新建清單時的清理（返回與切分頁共用）：畫面狀態可能已舊，先重抓確認本機草稿也沒字，
+// 真正的「仍空白才刪」交給資料庫端在鎖內判斷——旅伴可能剛好寫進這份，不可誤刪對方內容。
+// 失敗只記錄：最壞情況是留下一張空卡，使用者仍可手動刪。回傳是否真的刪了。
+async function discardIfStillBlank(tripId: string, listId: string): Promise<boolean> {
   try {
     const [ls, its] = await Promise.all([listChecklists(tripId), listAllChecklistItems(tripId)])
     const list = ls.find((l) => l.id === listId)
-    if (!list) return
-    if (isBlank(list, its.filter((i) => i.checklist_id === listId))) await removeChecklist(listId)
+    if (!list) return true
+    if (!isBlank(list, its.filter((i) => i.checklist_id === listId))) return false
+    return await deleteChecklistIfBlank(listId)
   } catch (e) {
     console.warn('[checklists] 離開時清理空白清單失敗', e)
+    return false
   }
 }
 

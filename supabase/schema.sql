@@ -1244,3 +1244,34 @@ begin
     alter publication supabase_realtime add table public.trip_people;
   end if;
 end $$;
+
+-- ============================================================
+-- 14. 空白清單的受保護清理（2026-12；冪等可重跑）
+--   新建清單沒寫東西就離開會自動丟棄。原本由前端判斷「空白」後刪除，旅伴剛好同時寫入標題或第一項時，
+--   前端看到的是舊畫面，刪除會連帶刪掉對方的內容（checklist_items 是 on delete cascade）。
+--   改由資料庫在同一交易內：先鎖住該清單列，再確認標題與所有項目仍是空白才刪。
+--   鎖住後，對方新增項目（外鍵要對清單列取 key share 鎖）與改標題都得等這裡結束，不會在檢查與刪除之間插進來。
+--   security invoker：照 checklists 既有 RLS，只有該趟成員刪得到。
+-- ============================================================
+create or replace function delete_checklist_if_blank(p_id uuid)
+returns boolean
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  perform 1 from checklists where id = p_id for update;
+  if not found then
+    return false;
+  end if;
+  delete from checklists c
+  where c.id = p_id
+    and btrim(coalesce(c.title, '')) = ''
+    and not exists (
+      select 1 from checklist_items i
+      where i.checklist_id = p_id and btrim(coalesce(i.text, '')) <> ''
+    );
+  return found;
+end $$;
+
+grant execute on function delete_checklist_if_blank(uuid) to authenticated;

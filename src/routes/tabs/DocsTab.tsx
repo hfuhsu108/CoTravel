@@ -32,7 +32,7 @@ import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
 import DocLinkSheet from '../../components/docs/DocLinkSheet'
 import { formatDateParen, tripDayIndex } from '../../lib/date'
 import { DOC_TABS, categoryLabel } from '../../components/docs/docMeta'
-import TripCrumb from '../../components/TripCrumb'
+import TripHeader from '../../components/TripHeader'
 import { recall, remember } from '../../lib/tabMemory'
 
 // 畫面 4 文件匣：四分類上傳/瀏覽 + 離線快取（IndexedDB）。連結在行程/交通詳情頁管理（多對多）。
@@ -308,9 +308,20 @@ export default function DocsTab() {
     )
   }
 
+  // 機票／訂房單卡片的「查看」：與下方檔案列同一套（Codex 2026-12-16 晚間複審 #3）——
+  // 離線或預覽時未下載的不去取遠端網址（必失敗又沒回饋），改顯示「尚未下載」提示；開檔失敗也要說
   function handleViewTicket(ticket: Document) {
-    if (ticket.kind === 'note') setViewerDoc(ticket)
-    else if (ticket.storage_path) void openDocument(ticket.storage_path)
+    if (ticket.kind === 'note') {
+      setViewerDoc(ticket)
+      return
+    }
+    const path = ticket.storage_path
+    if (!path) return
+    if (effectiveOffline && !cachedPaths.has(path)) {
+      setUnavailableDoc(ticket)
+      return
+    }
+    void openDocument(path).catch((e) => setNotice(errMessage(e)))
   }
 
   // 表單附檔已嘗試下載到本機：重讀本機快取清單，失敗則告知
@@ -568,8 +579,8 @@ export default function DocsTab() {
 
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
-      <div className="flex-none px-4 pt-1">
-        <TripCrumb />
+      <div className="flex-none px-4 pt-2">
+        <TripHeader variant="page" />
       </div>
       {/* appbar：標題 + 離線狀態鈕（線上可手動切預覽；真離線時鎖定） */}
       <div className="flex flex-none items-center justify-between px-4 pb-2">
@@ -677,7 +688,8 @@ export default function DocsTab() {
                   }}
                   className="ml-1 font-bold text-primary-deep underline underline-offset-2"
                 >
-                  結束預覽並下載
+                  {/* 只是結束預覽並打開這份的操作選單，下載還要再按一次（Codex 晚間複審 #3：原文案像會直接下載） */}
+                  前往下載選項
                 </button>
               )}
             </span>
@@ -821,9 +833,10 @@ export default function DocsTab() {
                 })}
               </div>
             )}
-            {/* 「新增航班」與「上傳機票」是兩件事：機票檔案標題旁給文字入口，不必猜右下角圖示（Codex 2026-12-16） */}
+            {/* 「新增航班」與「上傳機票」是兩件事：機票檔案標題旁給文字入口，不必猜右下角圖示（Codex 2026-12-16）。
+                緊貼標題靠左：靠右時捲到下方會落在右下加號底下，約三成按鈕面積被攔截（Codex 晚間複審 #4） */}
             {(byTab.length > 0 || !effectiveOffline) && (
-              <div className="mb-2 mt-5 flex items-center justify-between">
+              <div className="mb-2 mt-5 flex items-center gap-3">
                 <h3 className="text-[15px] font-bold">機票檔案</h3>
                 {!effectiveOffline && (
                   <button

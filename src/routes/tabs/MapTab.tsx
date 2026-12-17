@@ -50,7 +50,6 @@ import { computeDayWarnings } from '../../lib/scheduleWarnings'
 import { useTripRealtime } from '../../lib/tripRealtime'
 import { errMessage } from '../../lib/errMessage'
 import { env } from '../../lib/env'
-import { formatRange } from '../../lib/date'
 import { useIsWide } from '../../lib/useIsWide'
 import { useOnline } from '../../lib/useOnline'
 import { getSnapshot, saveSnapshot } from '../../lib/offline/itineraryCache'
@@ -73,7 +72,6 @@ import DetailSheet from '../../components/map/detail/DetailSheet'
 import TransitDetail, { type TransitSavePayload } from '../../components/map/detail/TransitDetail'
 import PlaceSearch, { type PickKind, type PickedPlace } from '../../components/map/PlaceSearch'
 import AddAreaSheet from '../../components/map/AddAreaSheet'
-import NotificationsSheet from '../../components/NotificationsSheet'
 import OfflineItinerary from '../../components/map/OfflineItinerary'
 import { initialDayId, rememberDayId } from '../../lib/selectedDay'
 
@@ -93,7 +91,7 @@ export default function MapTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
-  const { ticks, unread, markSeen, members: liveMembers } = useTripRealtime()
+  const { ticks, members: liveMembers } = useTripRealtime()
   const isWide = useIsWide() // 寬螢幕：地圖左側常駐 + 當日行程右欄（決策 1）
   const online = useOnline() // 階段 7：離線時改顯唯讀快取行程（地圖需網路）
 
@@ -123,7 +121,6 @@ export default function MapTab() {
   const [activeDragId, setActiveDragId] = useState<string | null>(null)
   // 開啟中的交通編輯（相鄰 from→to 兩項目 id）
   const [transitEdit, setTransitEdit] = useState<{ fromId: string; toId: string } | null>(null)
-  const [notifOpen, setNotifOpen] = useState(false)
   // 功能 4：點 Google POI 浮出的資訊卡（資料來自 Places 即時查詢）
   const [poi, setPoi] = useState<PoiDetails | null>(null)
   // 功能 2：書籤（收藏）列表
@@ -980,21 +977,13 @@ export default function MapTab() {
               myLocation={myLocation}
             />
 
-            {trip && (
-              <MapTopBar
-                tripName={trip.name}
-                dateRange={formatRange(trip.start_date, trip.end_date)}
-                members={liveMembers.length > 0 ? liveMembers : trip.members}
-                meId={meId}
-                unread={unread}
-                onBell={() => setNotifOpen(true)}
-              />
-            )}
+            {trip && <MapTopBar />}
 
             {/* 右側留 56px 給定位鍵，兩者同列不重疊 */}
             <div
               className="pointer-events-none absolute inset-x-0 z-30 pl-3 pr-[64px]"
-              style={{ top: 'calc(env(safe-area-inset-top) + 58px)' }}
+              // 頂列旅程名鈕高 44px（12＋44），留 6px 間距
+              style={{ top: 'calc(env(safe-area-inset-top) + 62px)' }}
             >
               <div className="pointer-events-auto">
                 <DayTabs
@@ -1013,7 +1002,7 @@ export default function MapTab() {
               disabled={locating}
               aria-label="定位目前位置"
               className="absolute right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-surface shadow-3 active:scale-95 disabled:opacity-60"
-              style={{ top: 'calc(env(safe-area-inset-top) + 70px)' }}
+              style={{ top: 'calc(env(safe-area-inset-top) + 74px)' }}
             >
               {locating ? (
                 <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -1203,17 +1192,6 @@ export default function MapTab() {
               setCollapsed(false) // 放棄建立也把側欄展開回來
             }}
             onConfirm={handleConfirmArea}
-          />
-        )}
-
-        {/* 鈴鐺：最近改動清單 */}
-        {notifOpen && trip && (
-          <NotificationsSheet
-            tripId={tripId}
-            members={liveMembers.length > 0 ? liveMembers : trip.members}
-            meId={meId}
-            onClose={() => setNotifOpen(false)}
-            onLoaded={markSeen}
           />
         )}
 

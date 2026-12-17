@@ -21,7 +21,8 @@ export default function TripMain() {
 
   return (
     // 離線時 user 為 null，退用 offlineUser.id 讓 realtime/頭像仍認得「我」
-    <TripRealtimeProvider tripId={tripId} meId={user?.id ?? offlineUser?.id ?? ''}>
+    // key＝tripId：從頂列「切換旅程」換到別趟時整個旅程畫面重建，各分頁不殘留上一趟的狀態
+    <TripRealtimeProvider key={tripId} tripId={tripId} meId={user?.id ?? offlineUser?.id ?? ''}>
       {/* 窄螢幕：上內容 + 下分頁列（col-reverse 讓 DOM 先放 nav 仍顯示在下）。
           寬螢幕：左側直立 nav rail + 右側內容（row）。 */}
       <div className="flex h-full flex-col-reverse lg:flex-row">

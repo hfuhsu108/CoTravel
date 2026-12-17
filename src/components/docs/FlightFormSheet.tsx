@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
-import { addItem, listDays, updateItem } from '../../lib/itinerary'
+import { addItem, listDays, moveItemToDay, updateItem } from '../../lib/itinerary'
 import { bookingRefsOf, upsertTransport, type FlightView } from '../../lib/transports'
 import { uploadDocument, linkDocumentToTransport } from '../../lib/documents'
 import { tryCacheDocument } from '../../lib/documentView'
@@ -9,7 +9,7 @@ import { tzForCoords, tzLabel, tzOffsetDiffLabel, spanMinutes, formatDurationZh 
 import { addDays, formatDateParen } from '../../lib/date'
 import { env } from '../../lib/env'
 import { errMessage } from '../../lib/errMessage'
-import type { BookingRef, TripMemberWithProfile, TripPerson } from '../../lib/types'
+import type { BookingRef, Transport, TripMemberWithProfile, TripPerson } from '../../lib/types'
 import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
@@ -178,6 +178,28 @@ export default function FlightFormSheet({
     null,
   )
 
+  // 改期（Codex 2026-12-16 晚間複審 #1）：原本只改時間，機場留在舊日期那天，地圖與文件匣指向不同天。
+  // 只在該端「日期真的變了」才移，只改代號、備註時不動使用者手排的位置；
+  // 新日期不在旅程範圍內就留在原位（不擋存檔）。出發機場接當天末位；
+  // 抵達機場：與出發同一天就接在出發之後（末位），隔天以後抵達才插在當天最前（一落地就是第一站）。
+  async function moveAirportsIfRescheduled(prev: Transport, depItemId: string, arrItemId: string) {
+    const oldDep = prev.depart_local?.slice(0, 10) ?? ''
+    const oldArr = prev.arrive_local?.slice(0, 10) ?? ''
+    const newDep = departLocal.slice(0, 10)
+    const newArr = arriveLocal.slice(0, 10)
+    if (oldDep === newDep && oldArr === newArr) return
+    const days = await listDays(tripId)
+    const dayOf = (date: string) => days.find((d) => d.date === date)?.id ?? null
+    if (oldDep !== newDep) {
+      const dayId = dayOf(newDep)
+      if (dayId) await moveItemToDay(depItemId, dayId, 'end')
+    }
+    if (oldArr !== newArr) {
+      const dayId = dayOf(newArr)
+      if (dayId) await moveItemToDay(arrItemId, dayId, newArr === newDep ? 'end' : 'head')
+    }
+  }
+
   async function handleSubmit() {
     if (!depAirport || !arrAirport || !departLocal || !arriveLocal) {
       setError('請填出發/抵達機場與時間')
@@ -192,12 +214,13 @@ export default function FlightFormSheet({
       let arrTz = arriveTz
 
       if (isEdit && t) {
-        // 編輯：機場固定，只更新兩端 item 的時間
+        // 編輯：機場固定；更新兩端 item 的時間，日期有改就把機場移到新日期那天
         fromId = t.from_item_id
         toId = t.to_item_id
         // 出發機場：起飛＝離開時間；抵達機場：降落＝抵達時間
         await updateItem(fromId, { departure_time: departLocal.slice(11, 16) })
         await updateItem(toId, { scheduled_time: arriveLocal.slice(11, 16) })
+        await moveAirportsIfRescheduled(t, fromId, toId)
       } else if (createdItemsRef.current) {
         // 前次送出已建好機場 item 但後續步驟失敗：複用並同步時間，不重複建點
         fromId = createdItemsRef.current.depId

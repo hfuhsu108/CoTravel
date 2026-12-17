@@ -74,6 +74,25 @@ export async function removeChecklist(id: string): Promise<void> {
   if (error) throw error
 }
 
+// 新建後沒寫東西就離開的自動丟棄：由資料庫鎖住清單列後確認仍空白才刪（schema.sql 第 14 節），
+// 旅伴同時寫入時不會誤刪。回傳是否真的刪了。
+export async function deleteChecklistIfBlank(id: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('delete_checklist_if_blank', { p_id: id })
+  if (!error) return data === true
+  // 第 14 節還沒跑（函式不存在）：退回只刪「標題仍空白」的那列。項目的競態擋不住，但至少旅伴補的標題不會被刪
+  if (error.code === 'PGRST202' || error.code === '42883') {
+    const { data: rows, error: delErr } = await supabase
+      .from('checklists')
+      .delete()
+      .eq('id', id)
+      .eq('title', '')
+      .select('id')
+    if (delErr) throw delErr
+    return (rows ?? []).length > 0
+  }
+  throw error
+}
+
 // id 可由前端指定（crypto.randomUUID）：Keep 式編輯要在按下 Enter 的當下就有可打字的列，
 // 若先用暫時 id 再換成 DB 回傳的 id，React key 一變該列就 remount、focus 與已打的字全丟。
 export async function addChecklistItem(input: {

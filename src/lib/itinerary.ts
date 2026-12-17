@@ -222,8 +222,9 @@ export async function updateItem(id: string, patch: ItemPatch): Promise<Item> {
 
 // 移到某天（書籤→排入某天也走這支：設 status=scheduled、day_id、接末位 order_index）。
 // 功能 2：不動 is_bookmarked，故從書籤排入某天後，該地點仍留在書籤列表。
-export async function moveItemToDay(itemId: string, dayId: string): Promise<Item> {
-  const order_index = await nextOrderIndex(dayId)
+// position='head' 插在最前（航班改期時的抵達機場：一落地就是當天第一站）。
+export async function moveItemToDay(itemId: string, dayId: string, position: 'end' | 'head' = 'end'): Promise<Item> {
+  const order_index = position === 'head' ? await headOrderIndex(dayId) : await nextOrderIndex(dayId)
   const { data, error } = await supabase
     .from('items')
     .update({ day_id: dayId, status: 'scheduled', order_index })
