@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import Icon from '../Icon'
+import SavedStatusLine from './SavedStatusLine'
 import { errMessage } from '../../lib/errMessage'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
 import { categoryFromGoogleTypes, type PlaceCategory } from '../../lib/placeCategory'
@@ -24,11 +25,15 @@ interface PlaceSearchProps {
   onClose: () => void
   onPick: (place: PickedPlace, kind: PickKind) => Promise<void> | void
   bias?: google.maps.LatLngLiteral | google.maps.LatLngBoundsLiteral
+  // add 模式：「加入」會排進的那天（與地圖地標卡同一句「加入 Day N」，muse 回報「加為定點」太抽象）
+  dayLabel?: string
+  // add 模式：這個地點已收藏／已排入哪幾天，附「查看」
+  savedOf?: (placeId: string) => { text: string; onView: () => void } | null
 }
 
 // Google 地點搜尋（新版 Places API：AutocompleteSuggestion + Place.fetchFields）。
 // 需在 Google Cloud 啟用「Places API (New)」，否則回 REQUEST_DENIED（見 docs/06）。
-export default function PlaceSearch({ title, mode, onClose, onPick, bias }: PlaceSearchProps) {
+export default function PlaceSearch({ title, mode, onClose, onPick, bias, dayLabel, savedOf }: PlaceSearchProps) {
   const places = useMapsLibrary('places')
   const [query, setQuery] = useState('')
   const [suggestions, setSuggestions] = useState<google.maps.places.PlacePrediction[]>([])
@@ -174,7 +179,9 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
         )}
 
         <div className="flex flex-col">
-          {suggestions.map((pred) => (
+          {suggestions.map((pred) => {
+            const saved = mode === 'add' ? (savedOf?.(pred.placeId) ?? null) : null
+            return (
             <div key={pred.placeId} className="border-b border-line py-3">
               <div className="flex items-start gap-2">
                 <Icon name="pin" size={18} className="mt-[2px] flex-none text-primary" />
@@ -185,6 +192,7 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
                   {pred.secondaryText?.text && (
                     <div className="truncate text-[12.5px] text-ink-3">{pred.secondaryText.text}</div>
                   )}
+                  {saved && <SavedStatusLine text={saved.text} onView={saved.onView} />}
                 </div>
               </div>
               <div className="mt-[10px] flex gap-2 pl-[26px]">
@@ -196,7 +204,7 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
                       onClick={() => handlePick(pred, 'point')}
                       className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95 disabled:opacity-60"
                     >
-                      <Icon name="plus" size={14} /> 加為定點
+                      <Icon name="plus" size={14} /> {dayLabel ? `加入 ${dayLabel}` : '加入行程'}
                     </button>
                     <button
                       type="button"
@@ -228,7 +236,8 @@ export default function PlaceSearch({ title, mode, onClose, onPick, bias }: Plac
                 )}
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       </div>
     </div>

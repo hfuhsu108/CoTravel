@@ -2,17 +2,19 @@ import { useState } from 'react'
 import type { PoiDetails } from '../../lib/places'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
+import SavedStatusLine from './SavedStatusLine'
 
 interface PoiPopupProps {
   poi: PoiDetails
   dayLabel: string // 「加入行程」會排進的當天標籤，如「Day 2」
   onClose: () => void
   onAdd: (kind: 'point' | 'bookmark') => Promise<void>
+  saved?: { text: string; onView: () => void } | null // 已收藏／已排入哪幾天
 }
 
 // 點 Google 地標（POI）浮出的資訊卡（功能 4）：縮圖＋名稱＋地址/評分＋加入行程/書籤。
 // 仿 MarkerPopup 樣式，但資料來自 Places 即時查詢、尚未存進 DB。
-export default function PoiPopup({ poi, dayLabel, onClose, onAdd }: PoiPopupProps) {
+export default function PoiPopup({ poi, dayLabel, onClose, onAdd, saved }: PoiPopupProps) {
   const [busy, setBusy] = useState<'point' | 'bookmark' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -64,6 +66,7 @@ export default function PoiPopup({ poi, dayLabel, onClose, onAdd }: PoiPopupProp
               )}
               {poi.address && <span className="truncate">{poi.address}</span>}
             </div>
+            {saved && <SavedStatusLine text={saved.text} onView={saved.onView} />}
 
             <div className="mt-[10px] flex flex-wrap gap-2">
               <button

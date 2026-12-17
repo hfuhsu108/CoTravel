@@ -332,6 +332,19 @@ export async function removeFromBookmarks(item: Item): Promise<void> {
   }
 }
 
+// 書籤刪除後的「復原」（使用者 2026-12-17 選定）：用原本的 id 與欄位寫回，旅伴那邊也會看到它回來。
+// 先寫地點再寫候選（候選有外鍵指向地點）。刪除的只會是未排入的書籤筆，沒有交通段要補。
+export async function restoreItems(items: Item[], candidates: AreaCandidate[]): Promise<void> {
+  if (items.length > 0) {
+    const { error } = await supabase.from('items').insert(items)
+    if (error) throw error
+  }
+  if (candidates.length > 0) {
+    const { error } = await supabase.from('area_candidates').insert(candidates)
+    if (error) throw error
+  }
+}
+
 // 「同一地點」門檻：約 30 公尺（緯度 1 度 ≈ 111km）。兩個都無 google_place_id 的點才用座標比，
 // 避免把相鄰但不同的店家（各有不同 place_id）誤判成同一個。
 const SAME_PLACE_DEG = 0.0003

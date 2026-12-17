@@ -1,5 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { updateItem } from '../../lib/itinerary'
+import { deepenForContrast } from '../../lib/bookmarkLists'
+import { badgeKeyOf, badgeOf } from '../../lib/placeCategory'
+import Icon from '../Icon'
 
 // 地點照片：Places API (New) 的照片網址內含 photo name，Google 明訂不可快取且會過期，
 // 存進 DB 的舊網址日後會 404，瀏覽器就改顯示 alt 文字（地名）。
@@ -9,6 +12,31 @@ interface PhotoItem {
   id: string
   photo_url: string | null
   google_place_id: string | null
+}
+
+// 詳情頁沒有照片時的頂部（Codex 2026-12-17）：原本 210px 斜紋佔位只重複地名、把內容往下推。
+// 改成約 96px 的類型色帶＋類型圖示，返回鈕（頂部 14～54px）仍放得下
+export function NoPhotoHero({ item }: { item: { type: string; place_category: string | null; lodging_id?: string | null } }) {
+  const { icon, color, label } = badgeOf(badgeKeyOf(item))
+  return (
+    <div
+      className="flex items-center justify-center"
+      style={{
+        height: 'calc(env(safe-area-inset-top) + 96px)',
+        paddingTop: 'env(safe-area-inset-top)',
+        background: `color-mix(in srgb, ${color} 16%, var(--surface))`,
+      }}
+    >
+      <span
+        className="flex h-12 w-12 items-center justify-center rounded-full text-white shadow-1"
+        style={{ background: deepenForContrast(color, '#ffffff') }}
+        aria-label={label}
+        role="img"
+      >
+        <Icon name={icon} size={22} fill />
+      </span>
+    </div>
+  )
 }
 
 // 同一個地點在多處同時渲染（卡片、小卡、詳情）時只查一次

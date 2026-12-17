@@ -11,7 +11,7 @@ import Avatar from '../../Avatar'
 import DocLinkSheet from '../../docs/DocLinkSheet'
 import PlaceDetail from './PlaceDetail'
 import AreaDetail from './AreaDetail'
-import PlacePhoto from '../PlacePhoto'
+import PlacePhoto, { NoPhotoHero } from '../PlacePhoto'
 
 interface DetailSheetProps {
   item: Item
@@ -32,6 +32,8 @@ interface DetailSheetProps {
   onToggleCandidate: (c: AreaCandidate) => Promise<void>
   onRemoveCandidate: (id: string) => Promise<void>
   onAddCandidate: () => void
+  // 寬螢幕：只佔右側行程欄（400px），地圖仍可看可點（Codex 2026-12-17：原本蓋住整個內容區）
+  wide?: boolean
 }
 
 // 由右滑入的全頁詳情（畫面 3）。hero + 返回 + 右上「誰加的」頭像；內文依 type 分定點/區域。
@@ -55,6 +57,7 @@ export default function DetailSheet({
   onToggleCandidate,
   onRemoveCandidate,
   onAddCandidate,
+  wide = false,
 }: DetailSheetProps) {
   const { tripId = '' } = useParams()
   const author = members.find((m) => m.user_id === item.created_by)
@@ -104,10 +107,12 @@ export default function DetailSheet({
       ref={rootRef}
       data-sheet-dialog
       role="dialog"
-      aria-modal="true"
+      aria-modal={wide ? undefined : 'true'}
       aria-label={displayName(item)}
       tabIndex={-1}
-      className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft"
+      className={`absolute z-[72] flex flex-col bg-bg outline-none animate-slideleft ${
+        wide ? 'inset-y-0 right-0 w-[400px] border-l border-line' : 'inset-0'
+      }`}
     >
       <div className="relative flex-none">
         {!isArea ? (
@@ -115,11 +120,7 @@ export default function DetailSheet({
             item={item}
             alt={displayName(item)}
             className="h-[210px] w-full object-cover"
-            fallback={
-              <div className="ph flex h-[210px] items-center justify-center">
-                <span className="ph-label">{displayName(item)}</span>
-              </div>
-            }
+            fallback={<NoPhotoHero item={item} />}
           />
         ) : (
           <div className="ph ph-warm flex h-[210px] items-center justify-center">

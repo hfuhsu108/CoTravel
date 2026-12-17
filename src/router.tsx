@@ -15,10 +15,6 @@ import PwaUpdateBanner from './components/PwaUpdateBanner'
 import Login from './routes/Login'
 import TripList from './routes/TripList'
 import TripMain from './routes/TripMain'
-import MapTab from './routes/tabs/MapTab'
-import DocsTab from './routes/tabs/DocsTab'
-import ChecklistsTab from './routes/tabs/ChecklistsTab'
-import SettingsTab from './routes/tabs/SettingsTab'
 
 // App 外殼：以 AuthProvider 包裹全站。
 // 旅程內頁（/trips/:id/...）走寬版（寬螢幕＝地圖左側常駐 + 行程右欄，見 MapTab）；
@@ -50,6 +46,10 @@ function AppRoot() {
   // 攔了會反覆進入 blocked 狀態連續跳確認框
   const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
     if (!hasUnsaved() || currentLocation.pathname === nextLocation.pathname) return false
+    // 同一趟旅程內切分頁：分頁保留在背景不卸載，未存內容還在，切回來就看得到，不必問
+    const tripOf = (p: string) => /^\/trips\/([^/]+)\//.exec(p)?.[1]
+    const fromTrip = tripOf(currentLocation.pathname)
+    if (fromTrip && fromTrip === tripOf(nextLocation.pathname)) return false
     if (historyAction === 'REPLACE') return false
     const idx = (window.history.state as { idx?: number } | null)?.idx
     if (historyAction === 'POP' && typeof idx !== 'number') return false
@@ -114,12 +114,13 @@ export const router = createHashRouter([
             element: <TripMain />,
             children: [
               { index: true, element: <Navigate to="map" replace /> },
-              { path: 'map', element: <MapTab /> },
-              { path: 'docs', element: <DocsTab /> },
-              { path: 'lists', element: <ChecklistsTab /> },
+              // 四個分頁由 TripMain 自己掛載並保留在背景（切分頁不重抓），路由只負責網址比對
+              { path: 'map' },
+              { path: 'docs' },
+              { path: 'lists' },
               // 舊路徑：已安裝的 PWA 捷徑/書籤可能還指向 packing
               { path: 'packing', element: <Navigate to="../lists" replace /> },
-              { path: 'settings', element: <SettingsTab /> },
+              { path: 'settings' },
             ],
           },
         ],

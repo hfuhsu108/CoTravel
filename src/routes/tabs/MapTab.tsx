@@ -28,6 +28,7 @@ import {
   moveItemToDay,
   removeCandidate,
   removeFromBookmarks,
+  restoreItems,
   unscheduleToBookmark,
   removeItem,
   reorderItems,
@@ -74,6 +75,17 @@ import PlaceSearch, { type PickKind, type PickedPlace } from '../../components/m
 import AddAreaSheet from '../../components/map/AddAreaSheet'
 import OfflineItinerary from '../../components/map/OfflineItinerary'
 import { initialDayId, rememberDayId } from '../../lib/selectedDay'
+import {
+  EMPTY_FILTER,
+  filterActive,
+  filterSummary,
+  groupBookmarks,
+  groupDayText,
+  groupMatches,
+  placeStatusOf,
+  type BookmarkFilter,
+  type PlaceGroup,
+} from '../../lib/bookmarkPlaces'
 
 // 拖拉碰撞：指標所在的放置區優先（精準命中 Day 分頁 / 卡片），否則退回最近中心
 const collisionDetection: CollisionDetection = (args) => {
@@ -397,6 +409,35 @@ export default function MapTab() {
   // 地圖愛心：純書籤（未排入）；書籤列表：所有已收藏（含排入某天者，故與地圖愛心分開）
   const bookmarks = useMemo(() => items.filter((i) => i.status === 'bookmark'), [items])
   const bookmarkList = useMemo(() => items.filter((i) => i.is_bookmarked), [items])
+  // 書籤以景點為單位：同一景點排在多天（或同天兩次）只算一個（使用者 2026-12-17 選定「合成一張卡」）
+  const bookmarkGroups = useMemo(() => groupBookmarks(bookmarkList), [bookmarkList])
+  // 書籤篩選由這層持有：關掉書籤面板後仍套在地圖標記上（選定「篩選留在地圖上」）
+  const [bmFilter, setBmFilter] = useState<BookmarkFilter>(EMPTY_FILTER)
+  const filterOn = filterActive(bmFilter)
+  const matchedGroups = useMemo(
+    () => (filterOn ? bookmarkGroups.filter((g) => groupMatches(g, bmFilter)) : []),
+    [filterOn, bookmarkGroups, bmFilter],
+  )
+  // 篩選中地圖只畫符合的景點（選定「所有符合的書籤」）：每個景點一顆，優先用未排入那筆；
+  // 已排入別天的標 Day 號。當天編號點與路線先收起，清除篩選後恢復
+  const filterMarkers = useMemo(() => matchedGroups.map((g) => g.unscheduled[0] ?? g.scheduled[0]), [matchedGroups])
+  const filterLabels = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const g of matchedGroups) {
+      const t = groupDayText(g, days)
+      if (t) m.set((g.unscheduled[0] ?? g.scheduled[0]).id, t)
+    }
+    return m
+  }, [matchedGroups, days])
+  const filterCoords = useMemo(
+    () =>
+      filterOn
+        ? filterMarkers
+            .filter((i) => i.lat != null && i.lng != null)
+            .map((i) => ({ lat: i.lat as number, lng: i.lng as number }))
+        : null,
+    [filterOn, filterMarkers],
+  )
   // 全趟用過的標籤（書籤列表貼標籤時供快速選用，達成「分類可重用」）
   const knownTags = useMemo(() => {
     const s = new Set<string>()
@@ -668,6 +709,91 @@ export default function MapTab() {
         .catch((re) => console.warn('[MapTab] 刪除失敗後重抓項目失敗', re))
       throw e
     }
+  }
+
+  // 搜尋結果與地圖地標卡上的「已在書籤／已排入 Day N」與它的「查看」
+  function savedFor(target: { google_place_id?: string | null; lat?: number | null; lng?: number | null }) {
+    const st = placeStatusOf(items, days, target)
+    if (!st) return null
+    return {
+      text: st.text,
+      onView: () => {
+        setSearch(null)
+        setPoi(null)
+        if (st.scheduled?.day_id) {
+          setBmFilter(EMPTY_FILTER)
+          setCurrentDayId(st.scheduled.day_id)
+          setSelectedItemId(st.scheduled.id)
+          setPopupItemId(st.scheduled.id)
+          return
+        }
+        if (st.bookmark) setBookmarkDetailId(st.bookmark.id)
+      },
+    }
+  }
+
+  // 書籤卡排入某天（使用者 2026-12-17 選定「再加一次」）：還有未排入的那筆就把它排進去；
+  // 都已排在別天時另加一筆到那天，原本那天保留——同一景點本來就可以排在多天或同天兩次
+  async function handleScheduleGroup(g: PlaceGroup, dayId: string) {
+    const free = g.unscheduled[0]
+    if (free) {
+      await handleMoveDay(free.id, dayId)
+      return
+    }
+    const src = g.rep
+    try {
+      const newItem = await addItem({
+        trip_id: tripId,
+        type: src.type,
+        status: 'scheduled',
+        day_id: dayId,
+        name: src.name,
+        alias: src.alias,
+        lat: src.lat,
+        lng: src.lng,
+        google_place_id: src.google_place_id,
+        photo_url: src.photo_url,
+        place_category: src.place_category,
+        radius_m: src.radius_m,
+        timezone: src.timezone,
+        is_bookmarked: true,
+        tags: g.tags,
+      })
+      setItems((its) => [...its, newItem])
+      setCurrentDayId(dayId)
+      logActivity(tripId, meId, 'item_add', `把「${displayName(src)}」也排進 ${dayLabelOf(dayId)}`)
+    } catch (e) {
+      setError(errMessage(e))
+      throw e
+    }
+  }
+
+  // 刪除景點（只在沒有任何一天排著時可用）：刪掉它未排入的書籤筆，回傳復原函式（6 秒內可按）
+  async function handleRemoveGroup(g: PlaceGroup): Promise<() => Promise<void>> {
+    const removed: Item[] = []
+    const removedCands: AreaCandidate[] = []
+    for (const it of g.unscheduled) {
+      const cands = candidates.filter((c) => c.item_id === it.id)
+      await handleRemoveBookmark(it)
+      removed.push(it)
+      removedCands.push(...cands)
+    }
+    return async () => {
+      try {
+        await restoreItems(removed, removedCands)
+        setItems((its) => [...its.filter((i) => !removed.some((r) => r.id === i.id)), ...removed])
+        setCandidates((cs) => [...cs.filter((c) => !removedCands.some((r) => r.id === c.id)), ...removedCands])
+        logActivity(tripId, meId, 'item_add', `復原了書籤「${displayName(g.rep)}」`)
+      } catch (e) {
+        setError(errMessage(e))
+        throw e
+      }
+    }
+  }
+
+  // 合併卡改標籤：寫回這個景點的每一筆，任一筆的標籤都和卡片一致
+  async function handleUpdateGroupTags(g: PlaceGroup, tags: string[]) {
+    await Promise.all(g.items.map((i) => handleUpdateItem(i.id, { tags })))
   }
 
   // 功能 3：複製景點（插在原項目之後）。其後項目 order_index 在 DB 已順移，故整批重抓。
@@ -953,8 +1079,10 @@ export default function MapTab() {
               寬螢幕時自動只佔左半、不會被右側行程欄蓋到。 */}
           <div className="relative min-w-0 flex-1">
             <TripMap
-              dayItems={dayItems}
-              bookmarks={bookmarks}
+              dayItems={filterOn ? [] : dayItems}
+              bookmarks={filterOn ? filterMarkers : bookmarks}
+              bookmarkLabels={filterOn ? filterLabels : undefined}
+              fitOverride={filterCoords}
               transportByPair={transportByPair}
               selectedItemId={selectedItemId}
               showRoute={showRoute}
@@ -986,12 +1114,39 @@ export default function MapTab() {
               style={{ top: 'calc(env(safe-area-inset-top) + 62px)' }}
             >
               <div className="pointer-events-auto">
-                <DayTabs
-                  days={days}
-                  currentDayId={currentDayId}
-                  dragging={activeDragId !== null}
-                  onSelect={selectDay}
-                />
+                {filterOn ? (
+                  // 篩選中：日期列換成篩選條（當天行程此時已收起）；點條身重開書籤、✕ 清除恢復原樣
+                  <div className="flex h-10 items-center gap-1 rounded-[13px] border border-line bg-surface pl-1 shadow-1">
+                    <button
+                      type="button"
+                      onClick={() => setBookmarkOpen(true)}
+                      className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2 rounded-[12px] px-2 text-left active:bg-surface-2"
+                    >
+                      <Icon name="bookmark" size={14} className="flex-none text-pink-deep" />
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-bold">
+                        篩選中：{filterSummary(bmFilter)}
+                      </span>
+                      <span className="num flex-none text-[12.5px] font-bold text-ink-3">
+                        {matchedGroups.length} 個
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBmFilter(EMPTY_FILTER)}
+                      aria-label="清除書籤篩選"
+                      className="flex h-10 w-10 flex-none items-center justify-center text-ink-2"
+                    >
+                      <Icon name="x" size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <DayTabs
+                    days={days}
+                    currentDayId={currentDayId}
+                    dragging={activeDragId !== null}
+                    onSelect={selectDay}
+                  />
+                )}
               </div>
             </div>
 
@@ -1057,6 +1212,7 @@ export default function MapTab() {
                 dayLabel={dayLabelOf(currentDayId)}
                 onClose={() => setPoi(null)}
                 onAdd={handleAddPoi}
+                saved={savedFor(poi)}
               />
             )}
           </div>
@@ -1076,18 +1232,18 @@ export default function MapTab() {
               <button
                 type="button"
                 onClick={() => setBookmarkOpen(true)}
-                aria-label={bookmarkList.length > 0 ? `書籤，共 ${bookmarkList.length} 筆` : '書籤'}
+                aria-label={bookmarkGroups.length > 0 ? `書籤，共 ${bookmarkGroups.length} 個地點` : '書籤'}
                 className="relative flex w-[50px] items-center justify-center rounded-lg bg-surface text-pink-deep shadow-3 active:scale-95"
               >
                 {/* 與展開時的書籤鈕同款：一律實心＋數量（0 筆不顯示）；空心／實心只留給「這個地點已收藏」
                     （使用者 2026-12-16 選定） */}
                 <Icon name="bookmark" size={19} fill />
-                {bookmarkList.length > 0 && (
+                {bookmarkGroups.length > 0 && (
                   <span
                     aria-hidden="true"
                     className="num absolute -right-[5px] -top-[5px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink px-1 text-[10px] font-extrabold text-ink"
                   >
-                    {bookmarkList.length}
+                    {bookmarkGroups.length}
                   </span>
                 )}
               </button>
@@ -1124,7 +1280,8 @@ export default function MapTab() {
               onToggleCandidate={handleToggleCandidate}
               onAddItem={() => setAddMenuOpen(true)}
               onOpenBookmarks={() => setBookmarkOpen(true)}
-              bookmarkCount={bookmarkList.length}
+              // 以景點計，與書籤列表標題「書籤 N」一致（同一景點排多天只算一個）
+              bookmarkCount={bookmarkGroups.length}
               schedule={daySchedule}
               warningsByItem={dayWarnings}
               warningCount={dayWarningCount}
@@ -1135,6 +1292,7 @@ export default function MapTab() {
         {/* 詳情頁（畫面 3） */}
         {detailItem && trip && (
           <DetailSheet
+            wide={isWide}
             item={detailItem}
             candidates={candidatesByItem.get(detailItem.id) ?? []}
             days={days}
@@ -1181,6 +1339,8 @@ export default function MapTab() {
             bias={searchBias}
             onClose={() => setSearch(null)}
             onPick={handlePick}
+            dayLabel={dayLabelOf(currentDayId)}
+            savedOf={(placeId) => savedFor({ google_place_id: placeId })}
           />
         )}
 
@@ -1198,7 +1358,13 @@ export default function MapTab() {
         {/* 書籤（收藏）列表 */}
         {bookmarkOpen && (
           <BookmarkListSheet
-            bookmarks={bookmarkList}
+            groups={bookmarkGroups}
+            filter={bmFilter}
+            onFilterChange={setBmFilter}
+            onShowOnMap={() => {
+              setBookmarkOpen(false)
+              setCollapsed(true) // 收起行程抽屜，地圖露出來看符合的點
+            }}
             days={days}
             viewingDayId={currentDayId}
             knownTags={knownTags}
@@ -1212,14 +1378,16 @@ export default function MapTab() {
             onOpenDetail={(item) => setBookmarkDetailId(item.id)}
             onViewDay={(item) => {
               if (!item.day_id) return
+              // 要看的是那天的行程：篩選中當天點與路線是收起的，先清掉
+              setBmFilter(EMPTY_FILTER)
               setBookmarkOpen(false)
               setCurrentDayId(item.day_id)
               setSelectedItemId(item.id)
               setCollapsed(false)
             }}
-            onScheduleToDay={(item, dayId) => handleMoveDay(item.id, dayId)}
-            onRemove={handleRemoveBookmark}
-            onUpdateTags={(item, tags) => handleUpdateItem(item.id, { tags })}
+            onScheduleToDay={handleScheduleGroup}
+            onRemove={handleRemoveGroup}
+            onUpdateTags={handleUpdateGroupTags}
           />
         )}
 
@@ -1234,7 +1402,11 @@ export default function MapTab() {
             candidateNames={candidates.filter((c) => c.item_id === bookmarkDetailItem.id).map((c) => c.name)}
             onClose={() => setBookmarkDetailId(null)}
             onUpdate={(patch) => handleUpdateItem(bookmarkDetailItem.id, patch)}
-            onScheduleToDay={(dayId) => handleMoveDay(bookmarkDetailItem.id, dayId)}
+            // 和書籤卡同一套「再加一次」：已排在別天的不會被搬走
+            onScheduleToDay={(dayId) => {
+              const g = bookmarkGroups.find((x) => x.items.some((i) => i.id === bookmarkDetailItem.id))
+              return g ? handleScheduleGroup(g, dayId) : handleMoveDay(bookmarkDetailItem.id, dayId)
+            }}
             onRemove={async () => {
               await handleRemoveBookmark(bookmarkDetailItem)
               setBookmarkDetailId(null)

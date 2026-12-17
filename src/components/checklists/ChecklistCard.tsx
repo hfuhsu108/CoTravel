@@ -33,11 +33,15 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
         onClick={onTogglePin}
         aria-label={list.is_pinned ? '取消釘選' : '釘選'}
         aria-pressed={list.is_pinned}
-        className={`absolute right-[4px] top-[4px] z-10 flex h-7 w-7 items-center justify-center rounded-full active:bg-[rgba(35,29,51,0.06)] ${
+        // 點擊範圍 44px（Codex 2026-12-17：原 28px 太小），看得見的圓仍是 28px、中心位置不變
+        // 外框貼齊卡角（卡片 overflow-hidden，伸出去的部分點不到）
+        className={`group absolute right-0 top-0 z-10 h-11 w-11 ${
           list.is_pinned ? 'text-primary-deep' : 'text-ink-4'
         }`}
       >
-        <Icon name="pinned" size={13} />
+        <span className="absolute right-[4px] top-[4px] flex h-7 w-7 items-center justify-center rounded-full group-active:bg-[rgba(35,29,51,0.06)]">
+          <Icon name="pinned" size={13} />
+        </span>
       </button>
 
       <button
@@ -46,7 +50,7 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
         className="block w-full px-[13px] pb-[11px] pt-[9px] text-left active:opacity-80"
       >
         {list.title.trim() ? (
-          <h3 className="mb-[7px] line-clamp-2 pr-[26px] text-[16px] font-extrabold leading-[1.3]">
+          <h3 className="mb-[7px] line-clamp-2 pr-[32px] text-[16px] font-extrabold leading-[1.3]">
             {list.title}
           </h3>
         ) : (

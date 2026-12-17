@@ -62,7 +62,8 @@ export default function DaySidebar({
       className={
         wide
           ? 'relative z-10 flex h-full w-[400px] flex-none flex-col border-l border-line bg-bg'
-          : 'absolute inset-x-0 bottom-0 top-[150px] z-20 flex flex-col rounded-t-[26px] bg-bg animate-slideup'
+          : // 直立平板畫面高，固定 150px 會把地圖壓到只剩一條；改從半高開始（Codex 2026-12-17）
+            'absolute inset-x-0 bottom-0 top-[150px] z-20 flex flex-col rounded-t-[26px] bg-bg animate-slideup md:top-1/2'
       }
       style={wide ? undefined : { boxShadow: '0 -10px 40px rgba(40,28,90,.2)' }}
     >
@@ -103,7 +104,7 @@ export default function DaySidebar({
               type="button"
               onClick={onOpenBookmarks}
               title="書籤"
-              aria-label={bookmarkCount > 0 ? `書籤，共 ${bookmarkCount} 筆` : '書籤'}
+              aria-label={bookmarkCount > 0 ? `書籤，共 ${bookmarkCount} 個地點` : '書籤'}
               className="relative flex h-10 w-10 items-center justify-center rounded-[13px] border border-line bg-surface text-pink-deep shadow-1 active:scale-95"
             >
               {/* 實心：與收合時的書籤鈕同款（使用者 2026-12-16 選定） */}
@@ -201,7 +202,8 @@ export default function DaySidebar({
           </SortableContext>
         )}
 
-        {onAddItem && (
+        {/* 空白日上面的空狀態已有「加項目」，不再重複一顆（Codex 2026-12-17） */}
+        {onAddItem && items.length > 0 && (
           <button
             type="button"
             onClick={onAddItem}

@@ -87,8 +87,11 @@ export default function Sheet({
     const onKey = (e: KeyboardEvent) => {
       const dialog = dialogRef.current
       if (!dialog || suspendedRef.current) return
-      // 疊多層時只有最上層（DOM 中最後一個 dialog）處理按鍵
-      const dialogs = document.querySelectorAll('[data-sheet-dialog]')
+      // 疊多層時只有最上層（DOM 中最後一個看得見的 dialog）處理按鍵。分頁切走後整頁保留在背景
+      // （visibility:hidden），那裡開著的面板仍在 DOM 中，不能搶走眼前面板的 Esc／Tab
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[data-sheet-dialog]')).filter(
+        (d) => getComputedStyle(d).visibility !== 'hidden',
+      )
       if (dialogs[dialogs.length - 1] !== dialog) return
       if (e.key === 'Escape') {
         if (confirmDiscard(dirtyRef.current)) closeRef.current()

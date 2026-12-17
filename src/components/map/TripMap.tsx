@@ -34,6 +34,10 @@ interface TripMapProps {
   onPoiError: (message: string) => void
   onBoundsChanged?: (bounds: google.maps.LatLngBoundsLiteral) => void
   myLocation?: { lat: number; lng: number; nonce: number } | null
+  // 書籤篩選中（使用者 2026-12-17 選定「所有符合的書籤」）：已排入別天的符合點在標記下標出 Day 號，
+  // 視野改為框住所有符合的點
+  bookmarkLabels?: Map<string, string>
+  fitOverride?: google.maps.LatLngLiteral[] | null
 }
 
 // 無項目時的預設視野（日本中心、低縮放）；有項目則 fitBounds 覆蓋。
@@ -55,6 +59,8 @@ export default function TripMap({
   onPoiError,
   onBoundsChanged,
   myLocation,
+  bookmarkLabels,
+  fitOverride,
 }: TripMapProps) {
   // 載入 places library（POI 點擊查詳情用）；同時確保 Place 建構子可用
   const placesLib = useMapsLibrary('places')
@@ -108,11 +114,12 @@ export default function TripMap({
   )
   // 退路鏈：當天項目 → 旅程目的地 → 整趟項目 → 預設中心
   const fit = useMemo<{ coords: google.maps.LatLngLiteral[]; singleZoom: number }>(() => {
+    if (fitOverride && fitOverride.length > 0) return { coords: fitOverride, singleZoom: 14 }
     if (dayCoords.length > 0) return { coords: dayCoords, singleZoom: 14 }
     if (fallbackCenter) return { coords: [fallbackCenter], singleZoom: 11 }
     if (allCoords.length > 0) return { coords: allCoords, singleZoom: 14 }
     return { coords: [], singleZoom: DEFAULT_ZOOM }
-  }, [dayCoords, fallbackCenter, allCoords])
+  }, [fitOverride, dayCoords, fallbackCenter, allCoords])
 
   return (
     <GoogleMap
@@ -188,6 +195,7 @@ export default function TripMap({
               scheduled={false}
               selected={selectedItemId === b.id}
               dim={!!selectedItemId && selectedItemId !== b.id}
+              label={bookmarkLabels?.get(b.id)}
             />
           </AdvancedMarker>
         )
@@ -329,6 +337,7 @@ function CircleMarker({
   slot,
   selected,
   dim,
+  label,
 }: {
   icon: IconName
   color: string
@@ -337,6 +346,7 @@ function CircleMarker({
   slot?: { index: number; count: number }
   selected: boolean
   dim: boolean
+  label?: string // 標記下方的小字（書籤篩選中標已排的天）
 }) {
   const base = scheduled ? 34 : 28
   const size = selected ? base + 6 : base
@@ -412,6 +422,28 @@ function CircleMarker({
           }}
         >
           {n}
+        </span>
+      )}
+      {label && (
+        <span
+          style={{
+            position: 'absolute',
+            top: size + 2,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            whiteSpace: 'nowrap',
+            padding: '0 6px',
+            borderRadius: 8,
+            background: '#fff',
+            color: 'var(--primary-deep)',
+            boxShadow: 'var(--sh-1)',
+            fontFamily: 'var(--ff-round)',
+            fontWeight: 800,
+            fontSize: 10.5,
+            lineHeight: '16px',
+          }}
+        >
+          {label}
         </span>
       )}
     </div>

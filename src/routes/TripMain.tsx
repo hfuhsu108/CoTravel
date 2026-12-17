@@ -1,9 +1,63 @@
-import { NavLink, Outlet, useParams } from 'react-router-dom'
+import { useEffect, useState, type ComponentType } from 'react'
+import { NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import Icon, { type IconName } from '../components/Icon'
 import ActivityBanner from '../components/ActivityBanner'
 import ClaimPersonSheet from '../components/ClaimPersonSheet'
 import { useAuth } from '../lib/auth'
 import { TripRealtimeProvider } from '../lib/tripRealtime'
+import { TabActiveContext } from '../lib/tabActive'
+import MapTab from './tabs/MapTab'
+import DocsTab from './tabs/DocsTab'
+import ChecklistsTab from './tabs/ChecklistsTab'
+import SettingsTab from './tabs/SettingsTab'
+
+type TabKey = 'map' | 'docs' | 'lists' | 'settings'
+const VIEWS: Record<TabKey, ComponentType> = {
+  map: MapTab,
+  docs: DocsTab,
+  lists: ChecklistsTab,
+  settings: SettingsTab,
+}
+const ALL_TABS = Object.keys(VIEWS) as TabKey[]
+// 進入旅程後多久在背景預先載入其他分頁：讓眼前這頁先抓完資料、先畫出來
+const PRELOAD_DELAY_MS = 1000
+
+// 切分頁原本會卸載舊頁、新頁重抓全部資料並整頁「載入中」0.5～2 秒（muse 回報，使用者要求 0.1 秒內）。
+// 改為開過的分頁都保留在背景（visibility:hidden，不卸載）：切回來 0 等待，即時同步照常更新背景分頁；
+// 第一次去的分頁靠背景預先載入。地圖用 visibility 而非 display:none 隱藏，Google 地圖才量得到尺寸。
+function KeepAliveTabs() {
+  const { pathname } = useLocation()
+  const seg = pathname.split('/')[3] ?? ''
+  const active = seg in VIEWS ? (seg as TabKey) : null
+  const [mounted, setMounted] = useState<TabKey[]>(() => (active ? [active] : []))
+  const shown = active && !mounted.includes(active) ? [...mounted, active] : mounted
+
+  useEffect(() => {
+    if (active && !mounted.includes(active)) setMounted((m) => (m.includes(active) ? m : [...m, active]))
+  }, [active, mounted])
+  useEffect(() => {
+    const t = window.setTimeout(() => setMounted(ALL_TABS), PRELOAD_DELAY_MS)
+    return () => window.clearTimeout(t)
+  }, [])
+
+  return (
+    <>
+      {/* 不是四個分頁之一（index 導向、舊 packing 路徑）時交給路由處理 */}
+      {!active && <Outlet />}
+      {ALL_TABS.filter((k) => shown.includes(k)).map((k) => {
+        const View = VIEWS[k]
+        const on = k === active
+        return (
+          <div key={k} className={`absolute inset-0 ${on ? '' : 'pointer-events-none invisible'}`}>
+            <TabActiveContext.Provider value={on}>
+              <View />
+            </TabActiveContext.Provider>
+          </div>
+        )
+      })}
+    </>
+  )
+}
 
 // 畫面 2 外殼：主畫面，底部四分頁（地圖 / 文件 / 清單 / 設定）。內容由各 tab 子路由填入。
 // 通用標題列移除——地圖分頁是全幅地圖、有自己的浮層頂列（返回/旅程名/頭像/鈴鐺）。
@@ -33,7 +87,7 @@ export default function TripMain() {
               key={tab.to}
               to={tab.to}
               className={({ isActive }) =>
-                `flex flex-1 flex-col items-center gap-1 rounded-[14px] py-[6px] text-[11px] font-bold lg:flex-none ${
+                `flex flex-1 flex-col items-center gap-1 rounded-[14px] py-[6px] text-[12px] font-bold lg:flex-none ${
                   isActive ? 'text-primary-deep' : 'text-ink-3'
                 }`
               }
@@ -56,7 +110,7 @@ export default function TripMain() {
 
         {/* 各分頁自管捲動；地圖分頁需全幅，故這裡 overflow-hidden + relative 供浮層定位 */}
         <main className="relative flex-1 overflow-hidden">
-          <Outlet />
+          <KeepAliveTabs />
           <ActivityBanner />
         </main>
         {/* 旅伴剛用邀請碼加入：選自己是哪個名額 */}

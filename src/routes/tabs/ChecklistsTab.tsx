@@ -18,6 +18,7 @@ import Icon from '../../components/Icon'
 import EmptyState from '../../components/ui/EmptyState'
 import TripHeader from '../../components/TripHeader'
 import { recall, remember } from '../../lib/tabMemory'
+import { useTabActive } from '../../lib/tabActive'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
 import ChecklistCard from '../../components/checklists/ChecklistCard'
@@ -106,6 +107,18 @@ export default function ChecklistsTab() {
     [tripId],
   )
 
+  // 切到別的分頁：分頁保留在背景不卸載，上面的卸載清理不會跑；照「按返回」同一套清掉沒填東西的新清單
+  const tabActive = useTabActive()
+  const handleBackRef = useRef<(list: Checklist, listItems: ChecklistItem[]) => Promise<void>>(async () => {})
+  useEffect(() => {
+    if (tabActive) return
+    const list = openId ? lists.find((l) => l.id === openId) : null
+    if (!list || createdIdRef.current !== list.id) return
+    const listItems = items.filter((i) => i.checklist_id === list.id)
+    if (isBlank(list, listItems)) void handleBackRef.current(list, listItems)
+    // 依賴刻意只放 tabActive：只在切走那一刻判斷，之後清單內容變動不必再觸發
+  }, [tabActive])
+
   function flushEditActivity(list: Checklist) {
     const n = editCountRef.current
     editCountRef.current = 0
@@ -152,6 +165,7 @@ export default function ChecklistsTab() {
     }
     flushEditActivity(list)
   }
+  handleBackRef.current = handleBack
 
   async function handleRemoveList(list: Checklist) {
     if (!window.confirm(`刪除清單「${listLabel(list)}」？裡面的項目會一併刪除，無法復原。`)) return

@@ -24,7 +24,10 @@ export function useOverlayKeys(rootRef: RefObject<HTMLElement | null>, onClose: 
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape' && e.key !== 'Tab') return
       const root = rootRef.current
-      const dialogs = document.querySelectorAll('[data-sheet-dialog]')
+      // 只看看得見的：切走的分頁保留在背景（visibility:hidden），它開著的浮層不能搶按鍵
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[data-sheet-dialog]')).filter(
+        (d) => getComputedStyle(d).visibility !== 'hidden',
+      )
       if (!root || dialogs[dialogs.length - 1] !== root) return
       e.stopPropagation()
       if (e.key === 'Escape') {

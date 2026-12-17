@@ -11,6 +11,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Checklist, ChecklistItem } from '../../lib/types'
+import { useTabActive } from '../../lib/tabActive'
 import {
   insertChecklistItemAt,
   mergeChecklistItem,
@@ -380,8 +381,10 @@ export default function ChecklistDetail({
 
   // 更多選項：Esc 關閉並把焦點還給「更多選項」鈕（比照其他浮層）
   const moreBtnRef = useRef<HTMLButtonElement>(null)
+  // 清單分頁切到背景時不攔 Esc，否則會吃掉眼前那頁的 Esc
+  const tabActive = useTabActive()
   useEffect(() => {
-    if (!menuOpen) return
+    if (!menuOpen || !tabActive) return
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       e.stopPropagation()
@@ -390,7 +393,7 @@ export default function ChecklistDetail({
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [menuOpen])
+  }, [menuOpen, tabActive])
 
   async function handleAddAtEnd() {
     const newId = crypto.randomUUID()

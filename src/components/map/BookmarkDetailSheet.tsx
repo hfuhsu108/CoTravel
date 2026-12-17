@@ -14,7 +14,7 @@ import { DetailHead, InfoRow, Eyebrow } from './detail/parts'
 import TagEditor from './detail/TagEditor'
 import CategoryPicker from './detail/CategoryPicker'
 import { categoryOf } from '../../lib/placeCategory'
-import PlacePhoto from './PlacePhoto'
+import PlacePhoto, { NoPhotoHero } from './PlacePhoto'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
 import DayChoiceGrid from './DayChoiceGrid'
 import { bookmarkRemovalBlockedText, confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
@@ -137,11 +137,7 @@ export default function BookmarkDetailSheet({
           item={item}
           alt={displayName(item)}
           className="h-[210px] w-full object-cover"
-          fallback={
-            <div className="ph flex h-[210px] items-center justify-center">
-              <span className="ph-label">{displayName(item)}</span>
-            </div>
-          }
+          fallback={<NoPhotoHero item={item} />}
         />
 
         <button
