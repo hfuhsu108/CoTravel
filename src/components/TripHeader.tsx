@@ -33,8 +33,7 @@ export default function TripHeader({ variant }: { variant: 'page' | 'floating' }
 
   const card = floating ? 'border border-line bg-surface shadow-1' : ''
 
-  return (
-    <>
+  const bar = (
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -84,6 +83,22 @@ export default function TripHeader({ variant }: { variant: 'page' | 'floating' }
           )}
         </button>
       </div>
+  )
+
+  return (
+    <>
+      {floating ? (
+        // 只有頂列這一條浮在地圖上；面板必須放在這個外框外面——Sheet 以最近的定位祖先為底，
+        // 放進來會被關在 56px 高的頂列裡（Codex 2026-12-17 實測面板只剩約 52px）
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 px-3"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}
+        >
+          <div className="pointer-events-auto">{bar}</div>
+        </div>
+      ) : (
+        bar
+      )}
 
       {switcherOpen && <TripSwitcherSheet currentId={tripId} onClose={() => setSwitcherOpen(false)} />}
       {notifOpen && (

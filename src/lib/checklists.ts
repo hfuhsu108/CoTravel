@@ -157,8 +157,10 @@ export async function updateChecklistItem(
   id: string,
   patch: Partial<Pick<ChecklistItem, 'text' | 'is_checked' | 'indent' | 'kind'>>,
 ): Promise<void> {
-  const { error } = await supabase.from('checklist_items').update(patch).eq('id', id)
+  const { data, error } = await supabase.from('checklist_items').update(patch).eq('id', id).select('id')
   if (error) throw error
+  // 0 筆＝這列不在伺服器上（旅伴刪了、或建立還沒成功）：不當成功，呼叫端才會保留草稿並顯示重試
+  if (!data || data.length === 0) throw new Error('這一項已不在清單上，內容尚未儲存')
 }
 
 // 拆行與併行各在 DB 函式內一次完成（schema §11）：分兩步寫時第二步失敗會少字

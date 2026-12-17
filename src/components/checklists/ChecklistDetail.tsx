@@ -156,12 +156,37 @@ export default function ChecklistDetail({
   // 回應順序可能顛倒：只讓每列最後一次送出的結果改動畫面
   const saveSeq = useRef(new Map<string, number>())
 
+  // 新列（Enter 拆出或加在末尾）在建立請求落地前只存在畫面上：這段時間對它的寫入若直接送，
+  // 會命中 0 列而無聲遺失（Codex 2026-12-17 實測慢網路下打的字消失）。一律等建立結果再送；
+  // 建立失敗時那一列已被拿掉，寫入就不必送了。
+  const creating = useRef(new Map<string, Promise<boolean>>())
+  function trackCreate(id: string): (ok: boolean) => void {
+    let settle: (ok: boolean) => void = () => {}
+    creating.current.set(id, new Promise<boolean>((r) => (settle = r)))
+    return (ok) => {
+      creating.current.delete(id)
+      settle(ok)
+    }
+  }
+  function whenCreated(id: string): Promise<boolean> {
+    return creating.current.get(id) ?? Promise.resolve(true)
+  }
+  async function updateItem(
+    id: string,
+    patch: Parameters<typeof updateChecklistItem>[1],
+  ): Promise<void> {
+    if (await whenCreated(id)) await updateChecklistItem(id, patch)
+  }
+  async function removeItem(id: string): Promise<void> {
+    if (await whenCreated(id)) await removeChecklistItem(id)
+  }
+
   // ---- 項目操作 ----
   async function handleToggle(item: ChecklistItem) {
     const next = !item.is_checked
     onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, is_checked: next } : p)))
     try {
-      await updateChecklistItem(item.id, { is_checked: next })
+      await updateItem(item.id, { is_checked: next })
     } catch (e) {
       onItemsChange((prev) =>
         prev.map((p) => (p.id === item.id ? { ...p, is_checked: !next } : p)),
@@ -186,7 +211,7 @@ export default function ChecklistDetail({
     onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text } : p)))
     onEdited()
     try {
-      await saveWithDraft(key, text, () => updateChecklistItem(item.id, { text }))
+      await saveWithDraft(key, text, () => updateItem(item.id, { text }))
       clearErrorFor(key)
     } catch (e) {
       // 較新的一次已送出就交給它：不退回（免得蓋回更舊的字）、也不報錯（新的成功時此錯已無需處理）
@@ -224,14 +249,18 @@ export default function ChecklistDetail({
         (a, b) => a.sort_order - b.sort_order,
       ),
     )
+    const created = trackCreate(newId)
     setFocusReq({ id: newId, caret: 0 })
     onEdited()
     const key = itemDraftKey(item.id)
     try {
       // 排進原列的寫入佇列：先前還在送的那筆打字存檔一定先落地，不會晚到蓋掉拆行結果
-      await saveWithDraft(key, before, () =>
-        splitChecklistItem({ itemId: item.id, before, newId, after, indent: optimistic.indent }),
-      )
+      await saveWithDraft(key, before, async () => {
+        // 連按 Enter 時，被拆的這列可能自己還在建立中
+        if (!(await whenCreated(item.id))) throw new Error('上一列沒有建立成功，這一行尚未儲存')
+        await splitChecklistItem({ itemId: item.id, before, newId, after, indent: optimistic.indent })
+      })
+      created(true)
     } catch (e) {
       // 交易沒成立＝伺服器上原列沒變、新列不存在。拿掉新列，把整段原文（含等待時在新列打的字）
       // 放回原列草稿，那一列會出現「尚未儲存　重試／改回已存」，字不會不見
@@ -244,6 +273,8 @@ export default function ChecklistDetail({
       restoreDraft(key, full, getConfirmed(key) ?? savedText)
       setFocusReq({ id: item.id, caret })
       setError(errMessage(e), key)
+      // 放在新列的字已收進原列草稿之後才放行：排隊中的新列寫入會直接略過
+      created(false)
     }
   }
 
@@ -263,7 +294,11 @@ export default function ChecklistDetail({
     setFocusReq({ id: prev.id, caret: prev.text.length })
     onEdited()
     try {
-      await saveWithDraft(prevKey, merged, () => mergeChecklistItem(item.id, prev.id, merged))
+      await saveWithDraft(prevKey, merged, async () => {
+        // 兩列都要已在伺服器上，否則刪不到還在建立中的那列，之後它又冒出來
+        const ok = (await whenCreated(item.id)) && (await whenCreated(prev.id))
+        if (ok) await mergeChecklistItem(item.id, prev.id, merged)
+      })
       clearDraft(itemDraftKey(item.id))
     } catch (e) {
       // 交易沒成立＝兩列在伺服器上都還是原樣：本列放回原位並保留它的字，上一列退回合併前
@@ -286,7 +321,7 @@ export default function ChecklistDetail({
     onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, indent: next } : p)))
     onEdited()
     try {
-      await updateChecklistItem(item.id, { indent: next })
+      await updateItem(item.id, { indent: next })
     } catch (e) {
       onItemsChange((prev) =>
         prev.map((p) => (p.id === item.id ? { ...p, indent: item.indent } : p)),
@@ -303,7 +338,7 @@ export default function ChecklistDetail({
     )
     onEdited()
     try {
-      await updateChecklistItem(item.id, { kind: next, indent: 0, is_checked: false })
+      await updateItem(item.id, { kind: next, indent: 0, is_checked: false })
     } catch (e) {
       onItemsChange((prev) => prev.map((p) => (p.id === item.id ? item : p)))
       setError(errMessage(e))
@@ -314,7 +349,7 @@ export default function ChecklistDetail({
     onItemsChange((prev) => prev.filter((p) => p.id !== item.id))
     onEdited()
     try {
-      await removeChecklistItem(item.id)
+      await removeItem(item.id)
       // 刪除確定成功才清草稿：失敗時這列會回來，未存的字與重試入口要跟著回來
       clearDraft(itemDraftKey(item.id))
       setUndoItem(item)
@@ -372,13 +407,16 @@ export default function ChecklistDetail({
       created_at: new Date().toISOString(),
     }
     onItemsChange((prev) => [...prev, optimistic])
+    const created = trackCreate(newId)
     setFocusReq({ id: newId, caret: 0 })
     try {
       await insertChecklistItemAt(list, items, items.length, { id: newId, text: '', indent: 0 })
+      created(true)
       onEdited()
     } catch (e) {
       onItemsChange((prev) => prev.filter((p) => p.id !== newId))
       setError(errMessage(e))
+      created(false)
     }
   }
 

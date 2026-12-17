@@ -228,7 +228,8 @@ export default function DocsTab() {
   }, [online, snapshotAt])
 
   // Realtime：documents 變更（多半是對方上傳/刪除）→ 靜默 refetch，不閃 loading。
-  // cachedPaths 是本機 IndexedDB 狀態，與遠端變更無關、不重讀。
+  // cachedPaths 是本機 IndexedDB 狀態，但文件新增多半伴隨本機的「上傳後順手下載」（任何上傳入口都可能），
+  // 一併重讀才不會列表與預覽各說各話；讀本機清單很便宜。
   const docsTick = ticks.documents
   const firstDocsTickRef = useRef(true)
   useEffect(() => {
@@ -246,6 +247,12 @@ export default function DocsTab() {
         setLinkCounts(counts)
       } catch (e) {
         console.warn('[docs] 即時刷新失敗', e)
+      }
+      try {
+        const cached = await listCachedPaths()
+        if (active) setCachedPaths(new Set(cached))
+      } catch (e) {
+        console.warn('[docs] 讀取本機快取清單失敗', e)
       }
     }
     void reload()
@@ -420,6 +427,10 @@ export default function DocsTab() {
   const handleLodgingLinksChanged = useCallback(() => {
     void reloadLodgings()
     void refreshLinkCounts()
+    // 「上傳並連結」會順手下載到這台：不重讀，列表會停在「這台未下載」而預覽顯示已下載（Codex 2026-12-17）
+    listCachedPaths()
+      .then((p) => setCachedPaths(new Set(p)))
+      .catch((e) => console.warn('[docs] 讀取本機快取清單失敗', e))
   }, [reloadLodgings, refreshLinkCounts])
 
   // 機票分頁依出發日分段：「1/25(一) · Day 1」
