@@ -2,9 +2,10 @@ import { useState } from 'react'
 import type { Day, Item } from '../../lib/types'
 import { displayName } from '../../lib/itinerary'
 import { googleMapsPlaceUrl, openExternal } from '../../lib/deeplinks'
-import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
+import { HOURS_UNKNOWN, useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
 import Icon from '../Icon'
 import PlacePhoto from './PlacePhoto'
+import { CategoryPlaceholder } from './CategoryBadge'
 import DayChoiceGrid from './DayChoiceGrid'
 
 interface MarkerPopupProps {
@@ -38,8 +39,8 @@ export default function MarkerPopup({
 
   return (
     <div
-      className="pointer-events-auto absolute inset-x-4 z-[55] animate-fadeup"
-      style={{ top: 'calc(env(safe-area-inset-top) + 120px)' }}
+      data-map-card
+      className="map-card pointer-events-auto absolute inset-x-4 z-[55] max-w-[400px] animate-fadeup"
     >
       <div className="overflow-hidden rounded-lg bg-surface shadow-3">
         <div className="flex">
@@ -48,58 +49,55 @@ export default function MarkerPopup({
             alt={displayName(item)}
             className="w-24 flex-none self-stretch object-cover"
             style={{ minHeight: 88 }}
+            // 沒照片時用類型圖示，和詳情頁的無照片頭一致（斜紋看起來像圖片沒載入，Codex 2026-12-17）
             fallback={
-              <div
-                className={`ph w-24 flex-none self-stretch ${isBookmark ? 'ph-warm' : 'ph-cool'}`}
-                style={{ minHeight: 88 }}
-              />
+              <CategoryPlaceholder item={item} className="min-h-[88px] w-24 flex-none self-stretch" iconSize={26} />
             }
           />
           <div className="min-w-0 flex-1 p-[11px]">
             <div className="flex items-start justify-between gap-2">
-              <div className="truncate text-[15px] font-extrabold">{displayName(item)}</div>
+              <div className="truncate text-base font-extrabold">{displayName(item)}</div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="flex h-6 w-6 flex-none items-center justify-center text-ink-3"
+                className="-m-2 flex h-10 w-10 flex-none items-center justify-center text-ink-3"
               >
                 <Icon name="x" size={16} />
               </button>
             </div>
 
-            {isBookmark ? (
-              <span className="mt-[6px] inline-flex rounded-full bg-pink-soft px-[10px] py-[3px] text-[12px] font-bold text-pink-deep">
-                想去・尚未排入
-              </span>
-            ) : (
-              <span className="mt-[6px] inline-flex rounded-full bg-primary-soft px-[10px] py-[3px] text-[12px] font-bold text-primary-deep">
-                {item.type === 'area' ? '區域' : '已排入行程'}
-              </span>
-            )}
+            {/* 狀態與評分同一行：小卡愈矮，下面露出的地圖愈多 */}
+            <div className="mt-[6px] flex flex-wrap items-center gap-2">
+              {isBookmark ? (
+                <span className="inline-flex rounded-sm bg-pink-soft px-[10px] py-[3px] text-xs font-bold text-pink-deep">
+                  想去・尚未排入
+                </span>
+              ) : (
+                <span className="inline-flex rounded-sm bg-primary-soft px-[10px] py-[3px] text-xs font-bold text-primary-deep">
+                  {item.type === 'area' ? '區域' : '已排入行程'}
+                </span>
+              )}
 
-            {/* 評分／今日營業（即時查詢，抓不到就不顯示） */}
-            {(live?.rating != null || live?.hoursToday) && (
-              <div className="mt-[6px] flex flex-col gap-[3px] text-[12px] text-ink-3">
-                {live?.rating != null && (
-                  <span className="inline-flex items-center gap-[3px] font-bold text-ink-2">
-                    <Icon name="star" size={12} fill className="text-warn" />
-                    {live.rating.toFixed(1)}
-                  </span>
-                )}
-                {live?.hoursToday && (
-                  <span className="flex items-center gap-[4px]">
-                    <Icon name="clock" size={12} className="flex-none" />
-                    <span className="truncate">{live.hoursToday}</span>
-                  </span>
-                )}
+              {/* 評分／今日營業（即時查詢，抓不到就不顯示） */}
+              {live?.rating != null && (
+                <span className="inline-flex items-center gap-[3px] text-xs font-bold text-ink-2">
+                  <Icon name="star" size={12} fill className="text-warn" />
+                  {live.rating.toFixed(1)}
+                </span>
+              )}
+            </div>
+            {live?.hoursToday && live.hoursToday !== HOURS_UNKNOWN && (
+              <div className="mt-[6px] flex items-center gap-[4px] text-xs text-ink-3">
+                <Icon name="clock" size={12} className="flex-none" />
+                <span className="truncate">{live.hoursToday}</span>
               </div>
             )}
 
             {/* 我寫的備註（截兩行，避免小卡過高） */}
             {item.notes && (
               <p
-                className="mt-[6px] text-[12.5px] leading-[1.5] text-ink-2"
+                className="mt-[6px] text-sm leading-[1.5] text-ink-2"
                 style={{
                   display: '-webkit-box',
                   WebkitLineClamp: 2,
@@ -116,7 +114,7 @@ export default function MarkerPopup({
                 <button
                   type="button"
                   onClick={() => setPickerOpen((o) => !o)}
-                  className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95"
+                  className="flex min-h-[40px] items-center gap-1 rounded-md bg-primary px-3 text-sm font-bold text-white active:scale-95"
                 >
                   <Icon name="plus" size={14} /> 排入行程
                 </button>
@@ -124,7 +122,7 @@ export default function MarkerPopup({
                 <button
                   type="button"
                   onClick={onOpenDetail}
-                  className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95"
+                  className="flex min-h-[40px] items-center gap-1 rounded-md bg-primary px-3 text-sm font-bold text-white active:scale-95"
                 >
                   {/* 資訊圖示：條列圖示留給「整日行程」（Codex 2026-12-16） */}
                   <Icon name="info" size={14} /> 看詳情
@@ -138,10 +136,10 @@ export default function MarkerPopup({
                       googleMapsPlaceUrl(item.lat as number, item.lng as number, item.google_place_id),
                     )
                   }
-                  className="flex items-center gap-1 rounded-[12px] bg-surface-2 px-3 py-[7px] text-[13px] font-bold text-ink-2 active:scale-95"
+                  className="flex min-h-[40px] items-center gap-1 rounded-md bg-surface-2 px-3 text-sm font-bold text-ink-2 active:scale-95"
                 >
                   {/* 只開地點、不帶路線：用圖釘＋如實文字，轉向圖示留給真的開路線的交通詳情（使用者 2026-12-16 選定） */}
-                  <Icon name="pin" size={14} /> 在 Google 地圖開啟
+                  <Icon name="pin" size={14} /> Google 地圖
                 </button>
               )}
             </div>

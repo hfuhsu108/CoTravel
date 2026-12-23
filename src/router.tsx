@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import {
   createHashRouter,
   Navigate,
@@ -9,18 +9,24 @@ import {
   useParams,
 } from 'react-router-dom'
 import { hasUnsaved } from './lib/unsavedGuard'
+import { closeTopLayer, hasBackLayer, setLayerOpenHandler } from './lib/backLayers'
 import { AuthProvider, RequireAuth } from './lib/auth'
 import { PwaProvider } from './lib/pwa/PwaProvider'
 import PwaUpdateBanner from './components/PwaUpdateBanner'
 import Login from './routes/Login'
 import TripList from './routes/TripList'
-import TripMain from './routes/TripMain'
+import RouteError from './routes/RouteError'
+
+// 旅程內頁（地圖、拖拉、時區資料）佔程式的大半，登入與旅程列表用不到：分開下載，首頁才快
+const TripMain = lazy(() => import('./routes/TripMain'))
+const Legal = lazy(() => import('./routes/Legal'))
 
 // App 外殼：以 AuthProvider 包裹全站。
 // 旅程內頁（/trips/:id/...）走寬版（寬螢幕＝地圖左側常駐 + 行程右欄，見 MapTab）；
 // 其餘（登入、旅程列表）維持手機寬度置中欄（桌面兩側留白、手機滿版）。
 function AppRoot() {
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const wideRoute = /^\/trips\/[^/]+/.test(pathname)
 
   const navigate = useNavigate()
@@ -40,23 +46,39 @@ function AppRoot() {
     return () => sw.removeEventListener('message', onMessage)
   }, [navigate])
 
+  // 第一個畫面前面沒有歷史紀錄：開視窗時先墊一筆，返回鍵才關得到視窗而不是整個 App
+  useEffect(() => {
+    setLayerOpenHandler(() => {
+      const idx = (window.history.state as { idx?: number } | null)?.idx
+      if (idx === 0) navigate(location)
+    })
+    return () => setLayerOpenHandler(null)
+  }, [navigate, location])
+
   // 切分頁、瀏覽器返回、推播跳轉：有未存內容先問（登記見 lib/unsavedGuard）
   // 不攔兩種：REPLACE＝<Navigate replace> 等自動導向（使用者剛同意離開，不可再問一次）；
   // 非 router 建立的歷史紀錄（history.state 無 idx，如手改網址）——router 退不回去，
   // 攔了會反覆進入 blocked 狀態連續跳確認框
   const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx
+    // 有視窗開著時，返回只關最上面那層
+    if (historyAction === 'POP' && typeof idx === 'number' && hasBackLayer()) return true
     if (!hasUnsaved() || currentLocation.pathname === nextLocation.pathname) return false
     // 同一趟旅程內切分頁：分頁保留在背景不卸載，未存內容還在，切回來就看得到，不必問
     const tripOf = (p: string) => /^\/trips\/([^/]+)\//.exec(p)?.[1]
     const fromTrip = tripOf(currentLocation.pathname)
     if (fromTrip && fromTrip === tripOf(nextLocation.pathname)) return false
     if (historyAction === 'REPLACE') return false
-    const idx = (window.history.state as { idx?: number } | null)?.idx
     if (historyAction === 'POP' && typeof idx !== 'number') return false
     return true
   })
   useEffect(() => {
     if (blocker.state !== 'blocked') return
+    if (hasBackLayer()) {
+      blocker.reset()
+      closeTopLayer()
+      return
+    }
     if (window.confirm('有尚未儲存的內容，離開後會遺失。確定離開？')) blocker.proceed()
     else blocker.reset()
   }, [blocker])
@@ -82,7 +104,11 @@ function AppRoot() {
               wideRoute ? '' : 'mx-auto max-w-[480px]'
             }`}
           >
-            <Outlet />
+            <Suspense
+              fallback={<div className="flex h-full items-center justify-center text-ink-3">載入中…</div>}
+            >
+              <Outlet />
+            </Suspense>
           </div>
         </div>
       </AuthProvider>
@@ -101,9 +127,12 @@ function LegacyTripRedirect() {
 export const router = createHashRouter([
   {
     element: <AppRoot />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: <Navigate to="/login" replace /> },
       { path: 'login', element: <Login /> },
+      { path: 'terms', element: <Legal kind="terms" /> },
+      { path: 'privacy', element: <Legal kind="privacy" /> },
       {
         element: <RequireAuth />,
         children: [

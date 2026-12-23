@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { notifyLayerOpen } from './backLayers'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -12,6 +13,7 @@ export function useOverlayKeys(rootRef: RefObject<HTMLElement | null>, onClose: 
   closeRef.current = onClose
 
   useEffect(() => {
+    notifyLayerOpen()
     const prev = document.activeElement as HTMLElement | null
     const root = rootRef.current
     if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true })

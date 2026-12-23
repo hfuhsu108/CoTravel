@@ -1,15 +1,57 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { tripDayIndex } from '../../lib/date'
+import { formatDurationZh } from '../../lib/time'
 import Icon, { type IconName } from '../Icon'
 import Time24Field, { isTime24 } from './Time24Field'
 
-// 航班、住宿表單共用的日期／時間輸入（使用者定案：日期在欄位下方展開月曆、時間用雙圈 24 小時錶盤）。
+// 全 App 共用的日期／時間／時長輸入（使用者定案：日期在欄位下方展開月曆、時間用雙圈 24 小時錶盤；
+// 2026-12-23「時間的部分可以有一致輸入選單」：地點、交通、提醒也改用這一套，時長另有加減選單）。
 // 觸發鈕與面板分開：同一列兩個觸發鈕（日期＋時間）共用下方一塊展開區，一次只開一個由父層管。
 
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
 
 function ymd(y: number, m: number, d: number): string {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+// 欄位在畫面下方時，展開的選單會開在看不到的地方：只捲最近的捲動區讓它露出來。
+// 不用 scrollIntoView：它會連帶捲動外層容器，把整個版面推歪
+function useRevealPanel() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    const scroller = el?.closest<HTMLElement>('.overflow-y-auto')
+    if (!el || !scroller) return
+    const box = el.getBoundingClientRect()
+    const view = scroller.getBoundingClientRect()
+    const hidden = box.bottom + 12 - view.bottom
+    // 上面留 90px：連同欄位本身一起看得到
+    if (hidden > 0) scroller.scrollTop += Math.min(hidden, Math.max(0, box.top - view.top - 90))
+  }, [])
+  return ref
+}
+
+function PanelFooter({ onClear, onDone }: { onClear?: () => void; onDone: () => void }) {
+  return (
+    <div className="mt-3 flex gap-2">
+      {onClear && (
+        <button
+          type="button"
+          onClick={onClear}
+          className="min-h-[44px] flex-none rounded-md bg-line px-5 text-base font-bold text-ink-2 active:scale-[0.99]"
+        >
+          清除
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onDone}
+        className="min-h-[44px] flex-1 rounded-md bg-primary-soft text-base font-bold text-primary-deep active:scale-[0.99]"
+      >
+        完成
+      </button>
+    </div>
+  )
 }
 
 function todayStr(): string {
@@ -26,7 +68,7 @@ export function PickerTrigger({
   ariaLabel,
   invalid = false,
 }: {
-  icon: IconName
+  icon?: IconName // 上方已有欄名、一列三格的窄欄位不放圖示
   text: string
   placeholder: string
   open: boolean
@@ -40,7 +82,7 @@ export function PickerTrigger({
       onClick={onClick}
       aria-label={ariaLabel}
       aria-expanded={open}
-      className={`flex min-h-[50px] w-full min-w-0 items-center gap-2 rounded-[13px] border-[1.5px] px-[12px] text-left text-[15px] outline-none transition active:scale-[0.99] ${
+      className={`flex min-h-[50px] w-full min-w-0 items-center gap-2 rounded-md border-[1.5px] ${icon ? 'px-[12px]' : 'px-[8px]'} text-left text-base outline-none transition active:scale-[0.99] ${
         open
           ? 'border-primary bg-white'
           : invalid
@@ -48,8 +90,8 @@ export function PickerTrigger({
             : 'border-line-strong bg-surface-2'
       }`}
     >
-      <Icon name={icon} size={16} className="flex-none text-primary" />
-      <span className={`num min-w-0 flex-1 truncate ${text ? 'font-bold text-ink' : 'text-ink-3'}`}>
+      {icon && <Icon name={icon} size={16} className="flex-none text-primary" />}
+      <span className={`num min-w-0 flex-1 truncate ${icon ? '' : 'text-center'} ${text ? 'font-bold text-ink' : 'text-ink-3'}`}>
         {text || placeholder}
       </span>
     </button>
@@ -65,6 +107,7 @@ export function CalendarPanel({
   tripEnd,
   openAt,
   rangeFrom,
+  solidFrom = false,
 }: {
   value: string // 'YYYY-MM-DD' 或 ''
   onPick: (date: string) => void
@@ -72,6 +115,7 @@ export function CalendarPanel({
   tripEnd: string | null
   openAt?: string | null // 沒有值時打開哪個月（預設旅程第一天）
   rangeFrom?: string | null // 退房日月曆：把入住日到所選日之間塗色
+  solidFrom?: boolean // 旅程日期：出發與回程在同一個月曆選，兩端都用實心
 }) {
   const anchor = value || openAt || tripStart || todayStr()
   const [view, setView] = useState(() => {
@@ -93,30 +137,31 @@ export function CalendarPanel({
     })
   }
 
+  const panelRef = useRevealPanel()
   return (
-    <div className="mt-2 rounded-[16px] border border-line bg-white p-3 shadow-1">
+    <div ref={panelRef} data-picker className="mt-2 rounded-lg border border-line bg-white p-3 shadow-1">
       <div className="mb-2 flex items-center justify-between">
         <button
           type="button"
           onClick={() => shift(-1)}
           aria-label="上一個月"
-          className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-2 active:bg-surface-2"
+          className="flex h-10 w-10 items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
         >
           <Icon name="chevL" size={15} />
         </button>
-        <div className="num text-[15px] font-bold">
+        <div className="num text-base font-bold">
           {view.y} 年 {view.m + 1} 月
         </div>
         <button
           type="button"
           onClick={() => shift(1)}
           aria-label="下一個月"
-          className="flex h-10 w-10 items-center justify-center rounded-[10px] text-ink-2 active:bg-surface-2"
+          className="flex h-10 w-10 items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
         >
           <Icon name="chevR" size={15} />
         </button>
       </div>
-      <div className="grid grid-cols-7 text-center text-[12px] font-bold text-ink-3">
+      <div className="grid grid-cols-7 text-center text-xs font-bold text-ink-3">
         {WEEKDAY.map((w) => (
           <div key={w} className="py-1">
             {w}
@@ -137,9 +182,9 @@ export function CalendarPanel({
               type="button"
               onClick={() => onPick(date)}
               aria-label={`${view.m + 1} 月 ${d} 日${dayN ? `，旅程第 ${dayN} 天` : ''}`}
-              aria-pressed={selected}
-              className={`mx-auto flex h-[46px] w-full max-w-[46px] flex-col items-center justify-center rounded-[12px] leading-none transition active:scale-95 ${
-                selected
+              aria-pressed={selected || (solidFrom && isFrom)}
+              className={`mx-auto flex h-[46px] w-full max-w-[46px] flex-col items-center justify-center rounded-md leading-none transition active:scale-95 ${
+                selected || (solidFrom && isFrom)
                   ? 'bg-primary text-white'
                   : isFrom
                     ? 'bg-primary-soft text-primary-deep ring-2 ring-primary'
@@ -150,9 +195,9 @@ export function CalendarPanel({
                         : 'text-ink-2'
               } ${date === today && !selected ? 'underline decoration-2 underline-offset-4' : ''}`}
             >
-              <span className="num text-[15px] font-bold">{d}</span>
+              <span className="num text-base font-bold">{d}</span>
               {dayN && (
-                <span className={`num mt-[3px] text-[10px] font-bold ${selected ? 'text-white/85' : 'text-primary-deep'}`}>
+                <span className={`num mt-[3px] text-xs font-bold ${selected ? 'text-white/85' : 'text-primary-deep'}`}>
                   D{dayN}
                 </span>
               )}
@@ -179,11 +224,14 @@ export function ClockPanel({
   value,
   onChange,
   onDone,
+  onClear,
 }: {
   value: string // 'HH:MM' 或 ''
   onChange: (v: string) => void
   onDone: () => void
+  onClear?: () => void // 可以不填的時間才給
 }) {
+  const panelRef = useRevealPanel()
   const valid = isTime24(value)
   const h = valid ? Number(value.slice(0, 2)) : null
   const m = valid ? Number(value.slice(3, 5)) : null
@@ -224,9 +272,9 @@ export function ClockPanel({
   const knob = polar(handDeg, handR)
 
   return (
-    <div className="mt-2 rounded-[16px] border border-line bg-white p-3 shadow-1">
+    <div ref={panelRef} data-picker className="mt-2 rounded-lg border border-line bg-white p-3 shadow-1">
       <div className="flex items-center justify-between">
-        <div className="num flex items-center gap-1 text-[30px] font-bold leading-none">
+        <div className="num flex items-center gap-1 text-2xl font-bold leading-none">
           <button
             type="button"
             onClick={() => {
@@ -234,7 +282,7 @@ export function ClockPanel({
               setMode('h')
             }}
             aria-label="選小時"
-            className={`rounded-[10px] px-2 py-1 ${mode === 'h' && !typing ? 'bg-primary-soft text-primary-deep' : 'text-ink'}`}
+            className={`rounded-md px-2 py-1 ${mode === 'h' && !typing ? 'bg-primary-soft text-primary-deep' : 'text-ink'}`}
           >
             {h != null ? String(h).padStart(2, '0') : '--'}
           </button>
@@ -246,7 +294,7 @@ export function ClockPanel({
               setMode('m')
             }}
             aria-label="選分鐘"
-            className={`rounded-[10px] px-2 py-1 ${mode === 'm' && !typing ? 'bg-primary-soft text-primary-deep' : 'text-ink'}`}
+            className={`rounded-md px-2 py-1 ${mode === 'm' && !typing ? 'bg-primary-soft text-primary-deep' : 'text-ink'}`}
           >
             {m != null ? String(m).padStart(2, '0') : '--'}
           </button>
@@ -259,7 +307,7 @@ export function ClockPanel({
           }}
           aria-label={typing ? '改用錶盤' : '改成直接打字'}
           aria-pressed={typing}
-          className={`flex h-10 w-10 items-center justify-center rounded-[10px] ${typing ? 'bg-primary-soft text-primary-deep' : 'text-ink-3'}`}
+          className={`flex h-10 w-10 items-center justify-center rounded-md ${typing ? 'bg-primary-soft text-primary-deep' : 'text-ink-3'}`}
         >
           <Icon name={typing ? 'clock' : 'keyboard'} size={18} />
         </button>
@@ -274,10 +322,10 @@ export function ClockPanel({
               setText(v)
               if (isTime24(v)) onChange(v)
             }}
-            className="w-full rounded-[13px] border-[1.5px] border-line-strong bg-surface-2 px-[14px] py-[14px] text-center text-[20px] font-bold outline-none focus:border-primary"
+            className="w-full rounded-md border-[1.5px] border-line-strong bg-surface-2 px-[14px] py-[14px] text-center text-xl font-bold outline-none focus:border-primary"
             ariaLabel="輸入時間（24 小時制）"
           />
-          <p className="mt-2 text-center text-[12.5px] text-ink-3">直接打 4 碼，例如 1445</p>
+          <p className="mt-2 text-center text-sm text-ink-3">直接打 4 碼，例如 1445</p>
         </div>
       ) : (
         <>
@@ -331,7 +379,7 @@ export function ClockPanel({
                       key={n}
                       aria-hidden="true"
                       className={`num pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-bold ${
-                        inner ? 'h-[30px] w-[30px] text-[13px]' : 'h-[36px] w-[36px] text-[16px]'
+                        inner ? 'h-[30px] w-[30px] text-sm' : 'h-[36px] w-[36px] text-base'
                       } ${on ? 'bg-primary text-white' : inner ? 'text-ink-3' : 'text-ink'}`}
                       style={{ left: p.left, top: p.top }}
                     >
@@ -347,7 +395,7 @@ export function ClockPanel({
                     <span
                       key={n}
                       aria-hidden="true"
-                      className={`num pointer-events-none absolute flex h-[36px] w-[36px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[15px] font-bold ${
+                      className={`num pointer-events-none absolute flex h-[36px] w-[36px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-bold ${
                         on ? 'bg-primary text-white' : 'text-ink'
                       }`}
                       style={{ left: p.left, top: p.top }}
@@ -357,19 +405,111 @@ export function ClockPanel({
                   )
                 })}
           </div>
-          <p className="mt-2 text-center text-[12.5px] text-ink-3">
+          <p className="mt-2 text-center text-sm text-ink-3">
             {mode === 'h' ? '外圈 0–11 點、內圈 12–23 點' : '點 5 分刻度，或拖曳調到 1 分'}
           </p>
         </>
       )}
 
-      <button
-        type="button"
-        onClick={onDone}
-        className="mt-3 w-full rounded-[12px] bg-primary-soft py-[11px] text-[14px] font-bold text-primary-deep active:scale-[0.99]"
-      >
-        完成
-      </button>
+      <PanelFooter onClear={onClear} onDone={onDone} />
+    </div>
+  )
+}
+
+// ---- 時長（停留、交通、提前多久） ----
+
+const MAX_MINUTES = 30 * 1440
+
+export function DurationPanel({
+  value,
+  onChange,
+  onDone,
+  onClear,
+  presets,
+  withDays = false,
+}: {
+  value: number | null // 分鐘
+  onChange: (min: number) => void
+  onDone: (picked?: number) => void // 點常用時長會直接帶值收合：此時外層 state 還沒更新，不能讀舊的
+  onClear?: () => void
+  presets?: number[] // 常用時長，點一下就選好
+  withDays?: boolean
+}) {
+  const panelRef = useRevealPanel()
+  const total = value ?? 0
+  const days = withDays ? Math.floor(total / 1440) : 0
+  const hours = Math.floor((total - days * 1440) / 60)
+  const mins = total % 60
+  const emit = (n: number) => onChange(Math.min(MAX_MINUTES, Math.max(0, n)))
+  const units = [
+    ...(withDays ? [{ label: '天', n: days, size: 1440, step: 1440 }] : []),
+    { label: '小時', n: hours, size: 60, step: 60 },
+    { label: '分', n: mins, size: 1, step: 5 },
+  ]
+
+  return (
+    <div ref={panelRef} data-picker className="mt-2 rounded-lg border border-line bg-white p-3 shadow-1">
+      {presets && (
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {presets.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => {
+                emit(p)
+                onDone(p)
+              }}
+              aria-pressed={value === p}
+              className={`num min-h-[44px] rounded-md border text-sm font-bold active:scale-95 ${
+                value === p
+                  ? 'border-primary-deep bg-primary-soft text-primary-deep'
+                  : 'border-line-strong bg-surface text-ink-2'
+              }`}
+            >
+              {formatDurationZh(p)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-2">
+        {units.map((u) => (
+          <div key={u.label} className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => emit(total - u.step)}
+              disabled={total < u.step}
+              aria-label={`減 ${u.step / u.size} ${u.label}`}
+              className="flex h-11 w-14 flex-none items-center justify-center rounded-md bg-surface-2 text-primary-deep active:scale-95 disabled:bg-off disabled:text-off-ink"
+            >
+              <Icon name="minus" size={15} />
+            </button>
+            <label className="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border border-line-strong bg-surface-2 focus-within:border-primary focus-within:bg-white">
+              <input
+                inputMode="numeric"
+                value={value == null ? '' : u.n}
+                placeholder="0"
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const n = Number.parseInt(e.target.value.replace(/\D/g, '').slice(0, 4), 10) || 0
+                  emit(total + (n - u.n) * u.size)
+                }}
+                aria-label={u.label === '分' ? '分鐘' : u.label}
+                className="num w-10 bg-transparent text-right text-lg font-bold text-ink outline-none placeholder:text-ink-3"
+              />
+              <span className="w-8 text-sm text-ink-2">{u.label}</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => emit(total + u.step)}
+              aria-label={`加 ${u.step / u.size} ${u.label}`}
+              className="flex h-11 w-14 flex-none items-center justify-center rounded-md bg-surface-2 text-primary-deep active:scale-95"
+            >
+              <Icon name="plus" size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+      <PanelFooter onClear={onClear} onDone={() => onDone()} />
     </div>
   )
 }

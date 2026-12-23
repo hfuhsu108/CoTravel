@@ -30,7 +30,7 @@ const TONE_CLASS: Record<Tone, string> = {
 
 function WhoTag({ label, tone }: { label: string; tone: Tone }) {
   return (
-    <span className={`flex-none rounded-full px-2 py-px text-[12px] font-bold ${TONE_CLASS[tone]}`}>{label}</span>
+    <span className={`flex-none rounded-sm px-2 py-px text-xs font-bold ${TONE_CLASS[tone]}`}>{label}</span>
   )
 }
 
@@ -63,7 +63,7 @@ export function BookingCodes({
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border-[1.5px] border-primary-soft bg-white px-3 text-left text-[13.5px] font-bold text-ink-2 active:scale-[0.99]"
+        className="flex min-h-[44px] w-full items-center gap-2 rounded-md border-[1.5px] border-primary-soft bg-white px-3 text-left text-sm font-bold text-ink-2 active:scale-[0.99]"
       >
         <Icon name="id" size={15} className="flex-none text-primary" />
         <span className="min-w-0 flex-1 truncate">
@@ -81,11 +81,11 @@ export function BookingCodes({
                 type="button"
                 onClick={() => onCopy(r.code)}
                 aria-label={`複製訂位代號 ${r.code.split('').join(' ')}（${w.label}）`}
-                className="flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border-[1.5px] border-primary-soft bg-white px-3 text-left active:scale-[0.99]"
+                className="flex min-h-[44px] w-full items-center gap-2 rounded-md border-[1.5px] border-primary-soft bg-white px-3 text-left active:scale-[0.99]"
               >
                 <WhoTag {...w} />
-                <span className={`min-w-0 flex-1 select-text truncate text-[20px] text-ink ${CODE_FONT}`}>{r.code}</span>
-                <span className="flex flex-none items-center gap-1 text-[12.5px] font-bold text-primary-deep">
+                <span className={`min-w-0 flex-1 select-text truncate text-xl text-ink ${CODE_FONT}`}>{r.code}</span>
+                <span className="flex flex-none items-center gap-1 text-sm font-bold text-primary-deep">
                   <Icon name="copy" size={13} /> 複製
                 </span>
               </button>
@@ -139,7 +139,7 @@ export function BookingRefsEditor({
   return (
     <div className="flex flex-col gap-2">
       {value.map((r, i) => (
-        <div key={i} className="flex flex-col gap-[6px] rounded-[13px] border border-line bg-surface-2 p-2">
+        <div key={i} className="flex flex-col gap-[6px] rounded-md border border-line bg-surface-2 p-2">
           <div className="flex items-center gap-2">
             <input
               value={r.code}
@@ -150,13 +150,13 @@ export function BookingRefsEditor({
               spellCheck={false}
               maxLength={20}
               aria-label={`訂位代號 ${i + 1}`}
-              className={`min-w-0 flex-1 rounded-[11px] border-[1.5px] border-line-strong bg-white px-3 py-[10px] text-[17px] text-ink outline-none focus:border-primary ${CODE_FONT}`}
+              className={`min-w-0 flex-1 rounded-md border-[1.5px] border-line-strong bg-white px-3 py-[10px] text-lg text-ink outline-none focus:border-primary ${CODE_FONT}`}
             />
             <button
               type="button"
               onClick={() => onChange(value.filter((_, j) => j !== i))}
               aria-label={`移除訂位代號 ${i + 1}`}
-              className="flex h-10 w-10 flex-none items-center justify-center rounded-[10px] text-ink-3 active:scale-90"
+              className="flex h-10 w-10 flex-none items-center justify-center rounded-md text-ink-3 active:scale-90"
             >
               <Icon name="x" size={16} />
             </button>
@@ -171,12 +171,12 @@ export function BookingRefsEditor({
                   role="radio"
                   aria-checked={on}
                   onClick={() => patch(i, { who: o.who })}
-                  className={`min-h-[36px] rounded-[10px] px-3 text-[13px] font-bold transition ${
+                  className={`min-h-[36px] rounded-md px-3 text-sm font-bold transition ${
                     on
                       ? o.tone === 'pt'
                         ? 'bg-pink text-white'
                         : o.tone === 'me'
-                          ? 'bg-primary text-white'
+                          ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep'
                           : 'bg-ink-2 text-white'
                       : 'border border-line-strong bg-white text-ink-3'
                   }`}
@@ -192,14 +192,14 @@ export function BookingRefsEditor({
       <button
         type="button"
         onClick={() => onChange([...value, { code: '', who: 'both' }])}
-        className="flex min-h-[44px] items-center gap-[6px] self-start rounded-[10px] px-1 text-[14px] font-bold text-primary-deep"
+        className="flex min-h-[44px] items-center gap-[6px] self-start rounded-md px-1 text-base font-bold text-primary-deep"
       >
         <Icon name="plus" size={14} /> {value.length === 0 ? '新增訂位代號' : '再加一個代號'}
       </button>
 
       {offer.length > 0 && (
         <div>
-          <p className="mb-[6px] text-[12.5px] text-ink-3">沿用本趟已填的代號（同一筆訂位的來回、轉機）：</p>
+          <p className="mb-[6px] text-sm text-ink-3">沿用本趟已填的代號（同一筆訂位的來回、轉機）：</p>
           <div className="flex flex-wrap gap-[6px]">
             {offer.map((s) => {
               const w = whoOf(s.ref.who, people, members, meId)
@@ -208,7 +208,7 @@ export function BookingRefsEditor({
                   key={`${s.ref.code}-${s.ref.who}`}
                   type="button"
                   onClick={() => onChange([...value.filter((r) => r.code.trim()), { ...s.ref }])}
-                  className="flex min-h-[38px] items-center gap-[6px] rounded-[10px] border border-dashed border-line-strong bg-white px-3 text-[13px] font-bold text-ink-2 active:scale-95"
+                  className="flex min-h-[38px] items-center gap-[6px] rounded-md border border-dashed border-line-strong bg-white px-3 text-sm font-bold text-ink-2 active:scale-95"
                 >
                   <Icon name="link" size={12} className="text-primary" />
                   <span className={CODE_FONT}>{s.ref.code}</span>

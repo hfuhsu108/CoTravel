@@ -17,6 +17,10 @@ export function saveTripsCache(trips: TripWithMembers[]): void {
   }
 }
 
+export function clearTripsCache(): void {
+  localStorage.removeItem(KEY)
+}
+
 export function loadTripsCache(): TripsCache | null {
   try {
     const raw = localStorage.getItem(KEY)

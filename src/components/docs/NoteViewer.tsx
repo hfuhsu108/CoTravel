@@ -1,6 +1,4 @@
-import { useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { lazy, Suspense, useState } from 'react'
 import type { Document } from '../../lib/types'
 import { updateNote } from '../../lib/documents'
 import { errMessage } from '../../lib/errMessage'
@@ -9,6 +7,8 @@ import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Button from '../ui/Button'
 import { inputClassName } from '../ui/Field'
 import { categoryLabel } from './docMeta'
+
+const Markdown = lazy(() => import('./Markdown'))
 
 interface NoteViewerProps {
   doc: Document
@@ -22,13 +22,13 @@ interface NoteViewerProps {
 // 備忘錄檢視/編輯（功能 6）：react-markdown + remark-gfm 渲染（不開放 raw HTML，防 XSS）。
 // 不開放 raw HTML：react-markdown 預設即安全（無 rehype-raw），使用者自寫筆記仍以純 Markdown 處理。
 const proseClass =
-  'text-[14.5px] leading-[1.65] text-ink-2 ' +
-  '[&_h1]:mt-3 [&_h1]:text-[19px] [&_h1]:font-bold [&_h1]:text-ink ' +
-  '[&_h2]:mt-3 [&_h2]:text-[16.5px] [&_h2]:font-bold [&_h2]:text-ink ' +
-  '[&_h3]:mt-2 [&_h3]:text-[15px] [&_h3]:font-bold [&_h3]:text-ink ' +
+  'text-base leading-[1.65] text-ink-2 ' +
+  '[&_h1]:mt-3 [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-ink ' +
+  '[&_h2]:mt-3 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-ink ' +
+  '[&_h3]:mt-2 [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-ink ' +
   '[&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 ' +
   '[&_a]:font-semibold [&_a]:text-primary-deep [&_a]:underline ' +
-  '[&_code]:rounded [&_code]:bg-line [&_code]:px-1 [&_code]:py-[1px] [&_code]:text-[13px] ' +
+  '[&_code]:rounded-sm [&_code]:bg-line [&_code]:px-1 [&_code]:py-[1px] [&_code]:text-sm ' +
   '[&_strong]:font-bold [&_strong]:text-ink ' +
   '[&_blockquote]:my-2 [&_blockquote]:border-l-[3px] [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_blockquote]:text-ink-3 ' +
   '[&_hr]:my-3 [&_hr]:border-line [&_table]:my-2 [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1'
@@ -80,7 +80,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite =
             <h2 className="break-words text-lg font-bold">
               {mode === 'edit' ? '編輯備忘錄' : doc.file_name}
             </h2>
-            <div className="mt-[2px] text-[12.5px] font-semibold text-ink-3">
+            <div className="mt-[2px] text-sm font-semibold text-ink-3">
               {categoryLabel(doc.category)} · 備忘錄
             </div>
           </div>
@@ -88,7 +88,7 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite =
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {error}
           </div>
         )}
@@ -98,10 +98,12 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite =
             <div className="min-h-0 flex-1 overflow-y-auto pb-2">
               {doc.content && doc.content.trim() ? (
                 <div className={proseClass}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{doc.content}</ReactMarkdown>
+                  <Suspense fallback={<p className="whitespace-pre-wrap">{doc.content}</p>}>
+                    <Markdown text={doc.content} />
+                  </Suspense>
                 </div>
               ) : (
-                <p className="py-6 text-center text-[13px] text-ink-3">（空白備忘錄）</p>
+                <p className="py-6 text-center text-sm text-ink-3">（空白備忘錄）</p>
               )}
             </div>
             {(onSaved || onDelete) && (
@@ -140,12 +142,12 @@ export default function NoteViewer({ doc, onClose, onSaved, onDelete, canWrite =
                 onChange={(e) => setContent(e.target.value)}
                 placeholder={'用 Markdown 寫，例如：\n# 退稅流程\n- 機場 3 樓 G 櫃台\n- **護照**＋登機證'}
                 rows={12}
-                className="w-full resize-none rounded-lg border border-line bg-surface-2 px-[14px] py-[12px] font-mono text-[14px] leading-[1.6] text-ink outline-none focus:border-primary focus:bg-white"
+                className="w-full resize-none rounded-lg border border-line bg-surface-2 px-[14px] py-[12px] font-mono text-base leading-[1.6] text-ink outline-none focus:border-primary focus:bg-white"
               />
-              <p className="mt-2 text-[12px] text-ink-3">支援 Markdown：# 標題、- 清單、**粗體**、[連結]()。</p>
+              <p className="mt-2 text-xs text-ink-3">支援 Markdown：# 標題、- 清單、**粗體**、[連結]()。</p>
             </div>
             {!canWrite && (
-              <p role="status" className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+              <p role="status" className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
                 已離線，內容仍在，連線後可儲存。
               </p>
             )}

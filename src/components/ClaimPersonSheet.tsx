@@ -47,7 +47,7 @@ export default function ClaimPersonSheet() {
           <h2 className="text-xl font-bold">你是哪一位？</h2>
           <SheetCloseButton onClick={() => setDismissed(true)} />
         </div>
-        <p className="mb-4 text-[13.5px] leading-[1.6] text-ink-3">
+        <p className="mb-4 text-sm leading-[1.6] text-ink-3">
           旅伴已經先幫你取好名稱。選你自己那個，這趟旅程裡就會用這個名稱顯示你。
         </p>
 
@@ -64,7 +64,7 @@ export default function ClaimPersonSheet() {
                   setPick(p.id)
                   setName('')
                 }}
-                className={`flex min-h-[52px] items-center gap-3 rounded-[14px] border-[1.5px] px-4 text-left text-[16px] font-bold transition ${
+                className={`flex min-h-[52px] items-center gap-3 rounded-md border-[1.5px] px-4 text-left text-base font-bold transition ${
                   on ? 'border-primary bg-primary-softer text-primary-deep' : 'border-line-strong bg-white text-ink'
                 }`}
               >
@@ -77,18 +77,18 @@ export default function ClaimPersonSheet() {
 
         {chosen && (
           <label className="mt-4 flex flex-col gap-[7px]">
-            <span className="text-[13px] font-bold text-ink-2">想換個名稱？（選填，之後也能在設定改）</span>
+            <span className="text-sm font-bold text-ink-2">想換個名稱？（選填，之後也能在設定改）</span>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={chosen.name}
               maxLength={20}
-              className="rounded-[13px] border-[1.5px] border-line-strong bg-surface-2 px-[14px] py-[13px] text-[15px] outline-none focus:border-primary focus:bg-white"
+              className="rounded-md border-[1.5px] border-line-strong bg-surface-2 px-[14px] py-[13px] text-base outline-none focus:border-primary focus:bg-white"
             />
           </label>
         )}
 
-        {error && <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>}
+        {error && <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>}
 
         <div className="pt-4">
           <Button variant="primary" block disabled={!chosen || busy} onClick={() => void confirm()}>

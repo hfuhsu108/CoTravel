@@ -99,22 +99,22 @@ export default function PushGuideSheet({ reason, env, onClose }: PushGuideSheetP
     <Sheet onClose={onClose}>
       {/* min-h-0 + overflow：小螢幕內容超過 sheet 高度時可捲，不會裁掉底部（見 gotcha-sheet-flex-scroll） */}
       <div className="min-h-0 overflow-y-auto px-[22px] pb-[30px] pt-2">
-        <h3 className="text-[18px] font-bold text-ink">{guide.title}</h3>
-        <p className="mt-2 text-[13.5px] leading-[1.6] text-ink-2">{guide.intro}</p>
+        <h3 className="text-lg font-bold text-ink">{guide.title}</h3>
+        <p className="mt-2 text-sm leading-[1.6] text-ink-2">{guide.intro}</p>
 
         <ol className="mt-4 flex flex-col gap-3">
           {guide.steps.map((s, i) => (
             <li key={i} className="flex items-start gap-3">
-              <span className="num flex h-[24px] w-[24px] flex-none items-center justify-center rounded-full bg-primary-soft text-[13px] font-bold text-primary-deep">
+              <span className="num flex h-[24px] w-[24px] flex-none items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-deep">
                 {i + 1}
               </span>
-              <span className="pt-[2px] text-[14px] leading-[1.55] text-ink">{s}</span>
+              <span className="pt-[2px] text-base leading-[1.55] text-ink">{s}</span>
             </li>
           ))}
         </ol>
 
         {guide.note && (
-          <p className="mt-4 flex items-start gap-[6px] rounded-lg bg-warn-soft/50 px-3 py-[10px] text-[12.5px] leading-[1.55] text-warn-ink">
+          <p className="mt-4 flex items-start gap-[6px] rounded-lg bg-warn-soft/50 px-3 py-[10px] text-sm leading-[1.55] text-warn-ink">
             <Icon name="info" size={14} className="mt-[1px] flex-none" />
             {guide.note}
           </p>
@@ -123,7 +123,7 @@ export default function PushGuideSheet({ reason, env, onClose }: PushGuideSheetP
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 flex w-full items-center justify-center rounded-md bg-primary py-[13px] text-[15px] font-bold text-white active:scale-[0.98]"
+          className="mt-5 flex w-full items-center justify-center rounded-md bg-primary py-[13px] text-base font-bold text-white active:scale-[0.98]"
         >
           知道了
         </button>

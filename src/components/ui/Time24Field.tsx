@@ -103,7 +103,7 @@ export default function Time24Field({
         style={invalid ? { borderColor: 'var(--danger)' } : undefined}
       />
       {invalid && (
-        <span role="alert" className="mt-1 text-[11.5px] font-semibold text-danger-ink">
+        <span role="alert" className="mt-1 text-xs font-semibold text-danger-ink">
           時間無效（00:00–23:59），尚未儲存
         </span>
       )}

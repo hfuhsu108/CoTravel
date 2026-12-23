@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   DndContext,
   MouseSensor,
@@ -12,6 +21,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import type { Checklist, ChecklistItem } from '../../lib/types'
 import { useTabActive } from '../../lib/tabActive'
+import { useBackLayer } from '../../lib/backLayers'
 import {
   insertChecklistItemAt,
   mergeChecklistItem,
@@ -41,6 +51,7 @@ import {
   setDraft as setDraftStore, // Row 內 setDraft 是輸入框 state，故取別名
   useDraftsVersion,
 } from '../../lib/drafts'
+import { isUncreated, setUncreated } from '../../lib/checklistPending'
 
 // 插入/合併後要把游標送到哪一列的哪個位置
 interface FocusReq {
@@ -176,10 +187,62 @@ export default function ChecklistDetail({
     id: string,
     patch: Parameters<typeof updateChecklistItem>[1],
   ): Promise<void> {
+    // 建立失敗的列只在本機：改動留在畫面，重試建立時一併帶上
+    if (isUncreated(id)) return
     if (await whenCreated(id)) await updateChecklistItem(id, patch)
   }
   async function removeItem(id: string): Promise<void> {
+    if (isUncreated(id)) {
+      markUncreated(id, false)
+      return
+    }
     if (await whenCreated(id)) await removeChecklistItem(id)
+  }
+
+  // ---- 建立失敗的新列 ----
+  // 連按 Enter 時新列一列接一列等前一列建立；前一列失敗就把整串併回原列，後面那列
+  // 失敗時要退回的列已不存在，字就丟了（Codex 2026-12-17 晚間覆核）。改成失敗的新列
+  // 原地留著、標「尚未儲存」，重試時依當下位置建立，每列各自保留。
+  const [, bumpPending] = useReducer((x: number) => x + 1, 0)
+  function markUncreated(id: string, on: boolean) {
+    setUncreated(id, on)
+    bumpPending()
+  }
+  async function handleRetryCreate(item: ChecklistItem) {
+    if (creating.current.has(item.id)) return
+    const key = itemDraftKey(item.id)
+    const text = getDraft(key) ?? item.text
+    // 位置只拿伺服器上已有的列算；排在前面、還沒建立的列之後重試時會插回兩者之間
+    const live = items.filter((i) => i.id === item.id || !isUncreated(i.id))
+    const index = live.findIndex((i) => i.id === item.id)
+    const done = trackCreate(item.id)
+    try {
+      await insertChecklistItemAt(
+        list,
+        live.filter((i) => i.id !== item.id),
+        index,
+        { id: item.id, text, indent: item.kind === 'item' ? item.indent : 0 },
+      )
+      markUncreated(item.id, false)
+      // 重試期間又打了字：建好後照一般改字流程補送
+      const latest = getDraft(key)
+      clearDraft(key)
+      clearErrorFor(key)
+      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text } : p)))
+      done(true)
+      onEdited()
+      if (latest !== null && latest !== text) void handleSaveText({ ...item, text }, latest, text)
+    } catch (e) {
+      setError(errMessage(e), key)
+      done(false)
+    }
+  }
+  function handleDiscardNew(item: ChecklistItem) {
+    const key = itemDraftKey(item.id)
+    markUncreated(item.id, false)
+    clearDraft(key)
+    clearErrorFor(key)
+    onItemsChange((prev) => prev.filter((p) => p.id !== item.id))
   }
 
   // ---- 項目操作 ----
@@ -198,6 +261,11 @@ export default function ChecklistDetail({
 
   async function handleSaveText(item: ChecklistItem, text: string, savedText: string) {
     const key = itemDraftKey(item.id)
+    // 還沒建立的列：字已在本機草稿，只更新畫面，重試建立時用最新的字
+    if (isUncreated(item.id)) {
+      onItemsChange((prev) => prev.map((p) => (p.id === item.id ? { ...p, text } : p)))
+      return
+    }
     // 改回已存值時若前一筆還在送／排隊，仍要補送原值，否則伺服器最後留下的是那筆
     const saved = getConfirmed(key) ?? savedText
     if (text === saved && !isSaving(key)) {
@@ -263,18 +331,17 @@ export default function ChecklistDetail({
       })
       created(true)
     } catch (e) {
-      // 交易沒成立＝伺服器上原列沒變、新列不存在。拿掉新列，把整段原文（含等待時在新列打的字）
-      // 放回原列草稿，那一列會出現「尚未儲存　重試／改回已存」，字不會不見
+      // 交易沒成立＝伺服器上原列沒變、新列不存在。新列原地留著標「尚未儲存」（字在它自己的草稿），
+      // 不併回原列：連按 Enter 時後面還有列在等這一列，併掉它後面那列就沒地方退回
       const newKey = itemDraftKey(newId)
-      const full = before + (getDraft(newKey) ?? after)
-      clearDraft(newKey)
-      onItemsChange((prev) =>
-        prev.filter((p) => p.id !== newId).map((p) => (p.id === item.id ? { ...p, text: full } : p)),
-      )
-      restoreDraft(key, full, getConfirmed(key) ?? savedText)
-      setFocusReq({ id: item.id, caret })
-      setError(errMessage(e), key)
-      // 放在新列的字已收進原列草稿之後才放行：排隊中的新列寫入會直接略過
+      const newText = getDraft(newKey) ?? after
+      if (getDraft(newKey) === null) setDraftStore(newKey, newText)
+      markUncreated(newId, true)
+      onItemsChange((prev) => prev.map((p) => (p.id === newId ? { ...p, text: newText } : p)))
+      // 原列在伺服器上仍是切開前的字：前半段留成草稿，該列會出現「尚未儲存　重試／改回已存」
+      if (!isUncreated(item.id)) restoreDraft(key, before, getConfirmed(key) ?? savedText)
+      setError(errMessage(e), newKey)
+      // 新列已標成本機列之後才放行：排隊中對它的寫入會留在本機
       created(false)
     }
   }
@@ -286,6 +353,14 @@ export default function ChecklistDetail({
     const prev = items[idx - 1]
     const merged = prev.text + draft
     const prevKey = itemDraftKey(prev.id)
+    // 本列還沒建立：伺服器上沒有它可刪，直接把字併給上一列、照一般改字流程存
+    if (isUncreated(item.id)) {
+      handleDiscardNew(item)
+      setFocusReq({ id: prev.id, caret: prev.text.length })
+      setDraftStore(prevKey, merged)
+      void handleSaveText(prev, merged, getConfirmed(prevKey) ?? prev.text)
+      return
+    }
     const prevDraftBefore = getDraft(prevKey)
     onItemsChange((p) =>
       p
@@ -437,7 +512,7 @@ export default function ChecklistDetail({
     onItemsChange((prev) => prev.map((p) => byId.get(p.id) ?? p))
     onEdited()
     try {
-      await reorderChecklistItems(reindexed.map((it) => it.id))
+      await reorderChecklistItems(reindexed.filter((it) => !isUncreated(it.id)).map((it) => it.id))
     } catch (err) {
       setError(errMessage(err))
     }
@@ -494,7 +569,16 @@ export default function ChecklistDetail({
     onIndent: handleIndent,
     onKindToggle: handleKindToggle,
     onRemove: handleRemove,
+    onRetryCreate: (item: ChecklistItem) => void handleRetryCreate(item),
+    onDiscardNew: handleDiscardNew,
   }
+
+  function leave() {
+    // 離開前把停手未滿 600ms 的標題送出（草稿已在本機，失敗回來仍找得到）
+    titleSave.flush()
+    onBack()
+  }
+  useBackLayer(tabActive, leave)
 
   return (
     <div className="relative flex h-full flex-col" style={{ background: bg }}>
@@ -502,26 +586,22 @@ export default function ChecklistDetail({
       <div className="flex flex-none items-center gap-2 px-3 pb-1 pt-3">
         <button
           type="button"
-          onClick={() => {
-            // 離開前把停手未滿 600ms 的標題送出（草稿已在本機，失敗回來仍找得到）
-            titleSave.flush()
-            onBack()
-          }}
+          onClick={leave}
           aria-label="返回清單列表"
-          className="flex h-9 w-9 flex-none items-center justify-center rounded-[12px] text-ink-2 active:bg-[rgba(35,29,51,0.06)]"
+          className="tap flex h-9 w-9 flex-none items-center justify-center rounded-md text-ink-2 active:bg-[rgba(35,29,51,0.06)]"
         >
           <Icon name="back" size={19} />
         </button>
         <div className="flex-1" />
         {checkable.length > 0 && (
-          <span className="num flex-none pr-2 text-[13px] font-extrabold text-primary-deep">
+          <span className="num flex-none pr-2 text-sm font-extrabold text-primary-deep">
             {checked.length}/{checkable.length}
           </span>
         )}
       </div>
 
       {error && (
-        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger-ink">{error}</div>
+        <div className="flex-none px-4 pb-2 text-center text-sm text-danger-ink">{error}</div>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -540,7 +620,7 @@ export default function ChecklistDetail({
             titleFocused.current = false
             titleSave.flush()
           }}
-          className="mb-[10px] w-full bg-transparent py-1 text-[23px] font-extrabold leading-[1.3] outline-none placeholder:text-ink-4"
+          className="mb-[10px] w-full bg-transparent py-1 text-xl font-extrabold leading-[1.3] outline-none placeholder:text-ink-4"
         />
         {titleUnsaved !== null && (
           <UnsavedNote
@@ -567,7 +647,7 @@ export default function ChecklistDetail({
         <button
           type="button"
           onClick={() => void handleAddAtEnd()}
-          className="flex w-full items-center gap-[10px] py-[9px] pl-[26px] text-left text-[15px] text-ink-3 active:text-primary-deep"
+          className="flex w-full items-center gap-[10px] py-[9px] pl-[26px] text-left text-base text-ink-3 active:text-primary-deep"
         >
           <Icon name="plus" size={15} /> 清單項目
         </button>
@@ -628,7 +708,7 @@ export default function ChecklistDetail({
               onClick={() => setMenuOpen(false)}
               aria-hidden="true"
             />
-            <div className="absolute bottom-[52px] right-3 z-30 w-[212px] overflow-hidden rounded-[14px] bg-surface shadow-3">
+            <div className="absolute bottom-[52px] right-3 z-30 w-[212px] overflow-hidden rounded-md bg-surface shadow-3">
               <MenuRow
                 icon="copy"
                 label="複製這份清單"
@@ -729,7 +809,7 @@ function MenuRow({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-[10px] px-[14px] py-[12px] text-left text-[14px] font-bold active:bg-surface-2 ${
+      className={`flex w-full items-center gap-[10px] px-[14px] py-[12px] text-left text-base font-bold active:bg-surface-2 ${
         last ? '' : 'border-b border-line'
       } ${danger ? 'text-danger-ink' : 'text-ink-2'}`}
     >
@@ -750,6 +830,8 @@ interface RowProps {
   onIndent: (item: ChecklistItem, next: number) => void
   onKindToggle: (item: ChecklistItem) => void
   onRemove: (item: ChecklistItem) => void
+  onRetryCreate: (item: ChecklistItem) => void
+  onDiscardNew: (item: ChecklistItem) => void
 }
 
 // 未勾選區才可拖曳（已勾選區沉在底部、不參與排序），故把 useSortable 收在這層，
@@ -800,6 +882,8 @@ function Row({
   onIndent,
   onKindToggle,
   onRemove,
+  onRetryCreate,
+  onDiscardNew,
   handle,
   nodeRef,
   style,
@@ -887,7 +971,7 @@ function Row({
             aria-label={item.text || '空白項目'}
             // after 偽元素把觸控區撐到約 30×34，外觀維持 22px 方框。高度不可超過列高（約 40px）：
             // 原本撐到 44px 會跨進下一列，點這列下緣勾到下一項（同垃圾桶，Codex 2026-12-16）
-            className={`relative mt-[6px] flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[6px] after:content-[''] ${
+            className={`relative mt-[6px] flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[6px] border-2 transition after:absolute after:-inset-x-[4px] after:-inset-y-[6px] after:content-[''] ${
               item.is_checked
                 ? 'border-primary bg-primary text-white'
                 : 'border-line-strong bg-[rgba(255,255,255,0.55)]'
@@ -949,9 +1033,9 @@ function Row({
           }}
           className={`min-w-0 flex-1 resize-none overflow-hidden bg-transparent py-[6px] leading-[1.5] outline-none ${
             heading
-              ? 'text-[17px] font-extrabold text-ink placeholder:text-ink-4'
+              ? 'text-lg font-extrabold text-ink placeholder:text-ink-4'
               : // 彩色卡底上 ink-3 對比不足 4.5，已完成改用 ink-2（勾選框已標示完成）
-                `text-[15px] ${item.is_checked ? 'text-ink-2' : 'text-ink'}`
+                `text-base ${item.is_checked ? 'text-ink-2' : 'text-ink'}`
           }`}
         />
 
@@ -967,7 +1051,15 @@ function Row({
         </button>
       </div>
 
-      {unsavedText !== null && !focused && (
+      {isUncreated(item.id) ? (
+        <div className="pl-[30px]">
+          <UnsavedNote
+            onRetry={() => onRetryCreate(item)}
+            discardLabel="捨棄這一列"
+            onDiscard={() => onDiscardNew(item)}
+          />
+        </div>
+      ) : unsavedText !== null && !focused && (
         <div className="pl-[30px]">
           <UnsavedNote
             onRetry={() => onSaveText(item, unsavedText, savedTextRef.current)}
@@ -1019,23 +1111,31 @@ function itemDraftKey(id: string) {
   return `cl-item:${id}`
 }
 
-function UnsavedNote({ onRetry, onDiscard }: { onRetry: () => void; onDiscard: () => void }) {
+function UnsavedNote({
+  onRetry,
+  onDiscard,
+  discardLabel = '改回已存',
+}: {
+  onRetry: () => void
+  onDiscard: () => void
+  discardLabel?: string
+}) {
   return (
-    <div className="mb-1 flex items-center gap-2 text-[12.5px] font-bold text-danger-ink" role="alert">
+    <div className="mb-1 flex items-center gap-2 text-sm font-bold text-danger-ink" role="alert">
       <Icon name="warn" size={12} className="text-danger" /> 尚未儲存
       <button
         type="button"
         onClick={onRetry}
-        className="rounded-[8px] px-2 py-[2px] text-primary-deep underline underline-offset-2"
+        className="rounded-sm px-2 py-[2px] text-primary-deep underline underline-offset-2"
       >
         重試
       </button>
       <button
         type="button"
         onClick={onDiscard}
-        className="rounded-[8px] px-2 py-[2px] text-ink-2 underline underline-offset-2"
+        className="rounded-sm px-2 py-[2px] text-ink-2 underline underline-offset-2"
       >
-        改回已存
+        {discardLabel}
       </button>
     </div>
   )
@@ -1061,8 +1161,8 @@ function MiniButton({
       disabled={disabled}
       aria-label={label}
       title={label}
-      className={`flex h-7 w-7 items-center justify-center rounded-[9px] disabled:opacity-30 ${
-        active ? 'bg-primary text-white' : 'bg-[rgba(35,29,51,0.06)] text-ink-2'
+      className={`flex h-7 w-7 items-center justify-center rounded-sm disabled:opacity-30 ${
+        active ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-[rgba(35,29,51,0.06)] text-ink-2'
       }`}
     >
       <Icon name={icon} size={13} />

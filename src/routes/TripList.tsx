@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { listMyTrips, joinTripByCode } from '../lib/api'
@@ -13,15 +13,17 @@ import Avatar from '../components/Avatar'
 import Button from '../components/ui/Button'
 import GroupHeader from '../components/GroupHeader'
 import TripCard from '../components/TripCard'
-import NewTripSheet from '../components/NewTripSheet'
-import TripFormSheet from '../components/TripFormSheet'
 import TripActionsSheet from '../components/TripActionsSheet'
 import JoinTripSheet from '../components/JoinTripSheet'
 import ProfileSheet from '../components/ProfileSheet'
 
+// 按下新增或編輯才下載：這兩個表單帶著地點搜尋與日期同步，不該拖慢列表開啟
+const NewTripSheet = lazy(() => import('../components/NewTripSheet'))
+const TripFormSheet = lazy(() => import('../components/TripFormSheet'))
+
 type SheetKind = null | 'new' | 'join' | 'profile'
 
-// 畫面 1：旅程列表。依狀態分三組，FAB 建立、邀請碼加入；串 Supabase。
+// 畫面 1：旅程列表。依狀態分三組，列表下方兩顆按鈕建立或用邀請碼加入；串 Supabase。
 export default function TripList() {
   const { user, offlineUser } = useAuth()
   const navigate = useNavigate()
@@ -122,7 +124,7 @@ export default function TripList() {
       >
         <div className="flex items-center gap-[10px]">
           <Logo size={32} />
-          <h1 className="text-[22px] font-bold tracking-[-0.01em]">同行</h1>
+          <h1 className="text-xl font-bold tracking-[-0.01em]">同行</h1>
         </div>
         <button
           type="button"
@@ -138,7 +140,7 @@ export default function TripList() {
 
       <div className="flex-1 overflow-y-auto px-4 pb-[30px] pt-1">
         {notice && (
-          <div className="mb-3 mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mb-3 mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {notice}
           </div>
         )}
@@ -167,8 +169,8 @@ export default function TripList() {
             <div className="ph mb-2 flex h-[140px] w-[170px] items-center justify-center rounded-xl">
               <span className="ph-label">還沒有旅程</span>
             </div>
-            <h2 className="text-[21px] font-bold">還沒有任何旅程</h2>
-            <p className="max-w-[250px] text-[15px] leading-[1.55] text-ink-2">
+            <h2 className="text-xl font-bold">還沒有任何旅程</h2>
+            <p className="max-w-[250px] text-base leading-[1.55] text-ink-2">
               建立第一趟旅程，邀請旅伴，一起在地圖上排出完美行程。
             </p>
             {!offlineMode && (
@@ -191,7 +193,7 @@ export default function TripList() {
                 <GroupHeader icon="bag" title="進行中" count={ongoing.length} color="var(--ok)" />
                 {ongoing.map((t) => (
                   <div key={t.id} className="mb-[14px]">
-                    <TripCard trip={t} meId={meId} big onOpen={openTrip} onMenu={offlineMode ? undefined : setMenuTrip} />
+                    <TripCard trip={t} meId={meId} onOpen={openTrip} onMenu={offlineMode ? undefined : setMenuTrip} />
                   </div>
                 ))}
               </>
@@ -227,9 +229,7 @@ export default function TripList() {
                 {pastOpen && (
                   <div className="flex flex-col gap-[14px]">
                     {past.map((t) => (
-                      <div key={t.id} style={{ opacity: 0.82 }}>
-                        <TripCard trip={t} meId={meId} onOpen={openTrip} onMenu={offlineMode ? undefined : setMenuTrip} />
-                      </div>
+                        <TripCard key={t.id} trip={t} meId={meId} onOpen={openTrip} onMenu={offlineMode ? undefined : setMenuTrip} />
                     ))}
                   </div>
                 )}
@@ -237,35 +237,26 @@ export default function TripList() {
             )}
 
             {!offlineMode && (
-              <button
-                type="button"
-                onClick={() => setSheet('join')}
-                className="mx-auto mt-7 block text-[13px] font-bold text-ink-3"
-              >
-                有邀請碼？加入旅伴的旅程
-              </button>
+              <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2">
+                <Button className="!px-2" onClick={() => setSheet('new')}>
+                  <Icon name="plus" size={16} /> 建立旅程
+                </Button>
+                <Button variant="soft" className="!px-2" onClick={() => setSheet('join')}>
+                  <Icon name="users" size={16} /> 輸入邀請碼
+                </Button>
+              </div>
             )}
           </>
         )}
       </div>
 
-      {!isEmpty && !loading && !offlineMode && (
-        <button
-          type="button"
-          onClick={() => setSheet('new')}
-          // 與旅程內文件、清單的新增鍵同形同大（56px 圓形，使用者 2026-12-16 選定）
-          className="absolute bottom-6 right-5 z-[42] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-3 active:scale-95"
-          aria-label="建立新旅程"
-        >
-          <Icon name="plus" size={24} />
-        </button>
-      )}
-
       {sheet === 'new' && (
-        <NewTripSheet
-          onClose={() => setSheet(null)}
-          onCreated={() => void refresh().catch((e) => setError(errMessage(e)))}
-        />
+        <Suspense fallback={null}>
+          <NewTripSheet
+            onClose={() => setSheet(null)}
+            onCreated={() => void refresh().catch((e) => setError(errMessage(e)))}
+          />
+        </Suspense>
       )}
       {sheet === 'join' && <JoinTripSheet onClose={() => setSheet(null)} onJoined={handleJoined} />}
       {sheet === 'profile' && <ProfileSheet onClose={() => setSheet(null)} />}
@@ -287,12 +278,14 @@ export default function TripList() {
         />
       )}
       {editTrip && (
-        <TripFormSheet
-          mode="edit"
-          trip={editTrip}
-          onClose={() => setEditTrip(null)}
-          onSaved={() => void refresh().catch((e) => setError(errMessage(e)))}
-        />
+        <Suspense fallback={null}>
+          <TripFormSheet
+            mode="edit"
+            trip={editTrip}
+            onClose={() => setEditTrip(null)}
+            onSaved={() => void refresh().catch((e) => setError(errMessage(e)))}
+          />
+        </Suspense>
       )}
     </div>
   )

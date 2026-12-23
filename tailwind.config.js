@@ -5,8 +5,20 @@
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
+    // 全站只有這六種字級（使用者 2026-12-22 核可示範檔的「全站共用規則」）；用 rem 才會跟著系統字級放大。
+    // 不帶行高：各處沿用外層或自己的 leading，換字級不會連帶改變列高
+    fontSize: {
+      xs: '0.75rem', // 12 標籤、說明
+      sm: '0.8125rem', // 13 次要內文
+      base: '0.9375rem', // 15 內文、按鈕
+      lg: '1.0625rem', // 17 卡片標題
+      xl: '1.375rem', // 22 面板標題
+      '2xl': '1.75rem', // 28 頁名
+    },
     extend: {
       colors: {
+        // 不能按的按鈕：灰底深字（6.0:1），取代整顆淡化後看不清的字
+        off: { DEFAULT: 'var(--off)', ink: 'var(--off-ink)' },
         primary: {
           // class 用的實心主色比 --primary 深一階：白字對比 4.95:1（原 4.01）。
           // 頭像、地圖 pin 等直接用 var(--primary) 的地方不受影響。
@@ -107,5 +119,9 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // 手機橫放：高度不夠放上下兩條導覽，改走左側導覽＋右側行程。
+    // 用 variant 而不是 screens，是因為 screens 一放 raw 條件，專案在用的 min-[390px]: 這類寫法就會失效
+    ({ addVariant }) => addVariant('land', '@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px)'),
+  ],
 }

@@ -9,7 +9,7 @@ interface ChecklistCardProps {
   list: Checklist
   items: ChecklistItem[] // 已依 sort_order 排好
   onOpen: () => void
-  onTogglePin: () => void
+  onTogglePin?: () => void // 離線唯讀時不給，釘選鈕不顯示
 }
 
 // 總覽的 Keep 式卡片：直接把內容攤在卡上（不再只有一條進度條），底色可換、右上角可釘選。
@@ -28,21 +28,23 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
       style={{ background: cardBackground(list.color) }}
     >
       {/* 釘選鈕獨立於可點開的區塊之外（button 不可巢狀），故用 absolute 疊在右上 */}
-      <button
-        type="button"
-        onClick={onTogglePin}
-        aria-label={list.is_pinned ? '取消釘選' : '釘選'}
-        aria-pressed={list.is_pinned}
-        // 點擊範圍 44px（Codex 2026-12-17：原 28px 太小），看得見的圓仍是 28px、中心位置不變
-        // 外框貼齊卡角（卡片 overflow-hidden，伸出去的部分點不到）
-        className={`group absolute right-0 top-0 z-10 h-11 w-11 ${
-          list.is_pinned ? 'text-primary-deep' : 'text-ink-4'
-        }`}
-      >
-        <span className="absolute right-[4px] top-[4px] flex h-7 w-7 items-center justify-center rounded-full group-active:bg-[rgba(35,29,51,0.06)]">
-          <Icon name="pinned" size={13} />
-        </span>
-      </button>
+      {onTogglePin && (
+        <button
+          type="button"
+          onClick={onTogglePin}
+          aria-label={list.is_pinned ? '取消釘選' : '釘選'}
+          aria-pressed={list.is_pinned}
+          // 點擊範圍 44px（Codex 2026-12-17：原 28px 太小），看得見的圓仍是 28px、中心位置不變
+          // 外框貼齊卡角（卡片 overflow-hidden，伸出去的部分點不到）
+          className={`group absolute right-0 top-0 z-10 h-11 w-11 ${
+            list.is_pinned ? 'text-primary-deep' : 'text-ink-4'
+          }`}
+        >
+          <span className="absolute right-[4px] top-[4px] flex h-7 w-7 items-center justify-center rounded-full group-active:bg-[rgba(35,29,51,0.06)]">
+            <Icon name="pinned" size={13} />
+          </span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -50,7 +52,7 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
         className="block w-full px-[13px] pb-[11px] pt-[9px] text-left active:opacity-80"
       >
         {list.title.trim() ? (
-          <h3 className="mb-[7px] line-clamp-2 pr-[32px] text-[16px] font-extrabold leading-[1.3]">
+          <h3 className="mb-[7px] line-clamp-2 pr-[32px] text-base font-extrabold leading-[1.3]">
             {list.title}
           </h3>
         ) : (
@@ -59,21 +61,21 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
         )}
 
         {items.length === 0 ? (
-          <p className="text-[13px] text-ink-4">（空白）</p>
+          <p className="text-sm text-ink-4">（空白）</p>
         ) : (
           <div className="flex flex-col gap-[3px]">
             {preview.map((it) =>
               it.kind === 'heading' ? (
                 <span
                   key={it.id}
-                  className="mt-[5px] line-clamp-1 text-[13.5px] font-extrabold text-ink first:mt-0"
+                  className="mt-[5px] line-clamp-1 text-sm font-extrabold text-ink first:mt-0"
                 >
                   {it.text}
                 </span>
               ) : (
                 <span
                   key={it.id}
-                  className="flex items-start gap-[6px] text-[13px] leading-[1.45]"
+                  className="flex items-start gap-[6px] text-sm leading-[1.45]"
                   style={{ paddingLeft: it.indent === 1 ? 13 : 0 }}
                 >
                   {/* 預覽不可勾，所以不畫成空方框（看起來像能點）：完成＝勾號、未完成＝項目符號。
@@ -92,13 +94,13 @@ export default function ChecklistCard({ list, items, onOpen, onTogglePin }: Chec
                 </span>
               ),
             )}
-            {rest > 0 && <span className="mt-[2px] text-[12px] font-bold text-ink-3">＋還有 {rest} 項</span>}
+            {rest > 0 && <span className="mt-[2px] text-xs font-bold text-ink-3">＋還有 {rest} 項</span>}
           </div>
         )}
 
         {checkable.length > 0 && (
           <div className="mt-[9px] text-right">
-            <span className="num text-[12px] font-extrabold text-primary-deep">
+            <span className="num text-xs font-extrabold text-primary-deep">
               {done}/{checkable.length}
             </span>
           </div>

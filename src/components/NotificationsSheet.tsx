@@ -56,11 +56,11 @@ export default function NotificationsSheet({
       </div>
       <div className="min-h-0 overflow-y-auto px-[22px] pb-2 pt-3">
         {loading ? (
-          <div className="py-8 text-center text-[14px] text-ink-3">載入中…</div>
+          <div className="py-8 text-center text-base text-ink-3">載入中…</div>
         ) : error ? (
-          <div className="py-8 text-center text-[13px] text-danger-ink">{error}</div>
+          <div className="py-8 text-center text-sm text-danger-ink">{error}</div>
         ) : entries.length === 0 ? (
-          <div className="py-8 text-center text-[14px] text-ink-3">還沒有任何改動</div>
+          <div className="py-8 text-center text-base text-ink-3">還沒有任何改動</div>
         ) : (
           entries.map((entry, idx) => {
             const isPartner = entry.user_id !== meId
@@ -80,10 +80,10 @@ export default function NotificationsSheet({
                   size={30}
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13.5px] leading-[1.45]">
+                  <div className="text-sm leading-[1.45]">
                     <b>{name}</b> {entry.target_summary}
                   </div>
-                  <div className="num mt-[2px] text-[11.5px] font-bold text-ink-3">
+                  <div className="num mt-[2px] text-xs font-bold text-ink-3">
                     {formatRelative(entry.created_at)}
                   </div>
                 </div>

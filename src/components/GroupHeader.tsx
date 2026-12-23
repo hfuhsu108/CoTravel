@@ -1,6 +1,6 @@
 import Icon, { type IconName } from './Icon'
 
-// 旅程分組標題：圖示 + 標題 + 數量 chip（過往組可摺疊）。對應 prototype 的 GroupHeader。
+// 旅程分組標題：圖示 + 標題 + 數量（過往組可摺疊，整列都能點）。
 interface GroupHeaderProps {
   icon: IconName
   title: string
@@ -20,31 +20,31 @@ export default function GroupHeader({
   open = false,
   onToggle,
 }: GroupHeaderProps) {
+  const content = (
+    <>
+      <span className="flex" style={{ color }}>
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="text-base font-bold">{title}</span>
+      <span className="num text-sm font-bold text-ink-2">{count}</span>
+    </>
+  )
+  if (!collapsible) return <h2 className="mx-1 mb-2 mt-5 flex items-center gap-[9px]">{content}</h2>
   return (
-    <div className="mx-1 mb-3 mt-[22px] flex items-center justify-between">
-      <div className="flex items-center gap-[9px]">
-        <span className="flex" style={{ color }}>
-          <Icon name={icon} size={19} />
-        </span>
-        <h3 className="text-base font-bold">{title}</h3>
-        <span className="rounded-full bg-line px-[9px] py-[2px] text-xs font-bold text-ink-2">{count}</span>
-      </div>
-      {collapsible && (
-        <button
-          type="button"
-          onClick={onToggle}
-          className="flex h-7 w-7 items-center justify-center text-ink-2"
-          aria-label={`${open ? '收合' : '展開'}${title}`}
-          aria-expanded={open}
-        >
-          <span
-            className="flex transition-transform duration-200"
-            style={{ transform: open ? 'rotate(0)' : 'rotate(-90deg)' }}
-          >
-            <Icon name="chevD" size={18} />
-          </span>
-        </button>
-      )}
-    </div>
+    <h2 className="mx-1 mb-2 mt-3">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex min-h-[48px] w-full items-center gap-[9px] text-left"
+      >
+        {content}
+        <Icon
+          name="chevD"
+          size={14}
+          className={`ml-auto mr-1 text-ink-2 transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+        />
+      </button>
+    </h2>
   )
 }

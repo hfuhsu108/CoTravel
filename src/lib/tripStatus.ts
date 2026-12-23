@@ -38,7 +38,7 @@ export function getTripBadge(trip: DateRange, today: string = todayYmd()): strin
   const status = getTripStatus(trip, today)
   if (status === 'past') return '已結束'
   if (status === 'ongoing') {
-    if (trip.start_date) return `進行中・Day ${dayDiff(today, trip.start_date) + 1}`
+    if (trip.start_date) return `進行中・第 ${dayDiff(today, trip.start_date) + 1} 天`
     return '進行中'
   }
   // upcoming

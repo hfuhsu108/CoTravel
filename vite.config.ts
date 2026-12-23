@@ -44,6 +44,19 @@ export default defineConfig(({ command }) => {
         '@': path.resolve(__dirname, 'src'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // 套件和自己的程式分開：改版時套件檔名不變，手機只需下載有變的部分
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/.test(id)) return 'react'
+            if (id.includes('@supabase')) return 'supabase'
+            if (id.includes('@fortawesome')) return 'icons'
+          },
+        },
+      },
+    },
     plugins: [
       react(),
       VitePWA({

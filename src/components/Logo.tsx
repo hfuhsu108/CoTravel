@@ -11,7 +11,7 @@ export default function Logo({ size = 58 }: { size?: number }) {
         height: size,
         borderRadius: size * 0.3,
         background: 'linear-gradient(150deg, var(--primary), color-mix(in srgb, var(--primary) 55%, #fff))',
-        boxShadow: '0 10px 24px rgba(122, 108, 240, 0.4)',
+        boxShadow: `0 ${size * 0.08}px ${size * 0.25}px rgba(60, 46, 120, 0.22)`,
       }}
     >
       <span className="flex text-white">
@@ -26,7 +26,8 @@ export default function Logo({ size = 58 }: { size?: number }) {
           height: size * 0.42,
           borderRadius: '50%',
           background: 'var(--pink)',
-          border: '3px solid var(--bg)',
+          // 固定 3px 在列表頁的小 Logo 上會把愛心吃掉一半
+          border: `${Math.max(1.5, size * 0.05)}px solid var(--bg)`,
         }}
       >
         <Icon name="heart" size={size * 0.2} fill />

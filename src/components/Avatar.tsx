@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 // 圓形頭像：有 avatarUrl 顯示圖、否則顯示名字首字。
 // partner=true 用夥伴粉色，否則主色——全 App 用這組雙色標示「誰的/誰做的」。
 interface AvatarProps {
@@ -25,13 +27,15 @@ export default function Avatar({
   online = false,
   className = '',
 }: AvatarProps) {
+  // 記的是失敗的網址：換了新照片就會再試一次
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   return (
     <div
       className={`relative flex flex-none items-center justify-center overflow-visible rounded-full font-round font-bold ${className}`}
       style={{
         width: size,
         height: size,
-        fontSize: Math.max(11, size * 0.42),
+        fontSize: Math.max(12, size * 0.42),
         // 本人用實心紫：白字對 --primary 僅約 4.01:1
         background: partner ? 'var(--pink)' : 'var(--primary-solid)',
         // 白字對粉底只有 2.27:1，夥伴首字改深字（7.15:1）；主色底維持白字
@@ -39,8 +43,15 @@ export default function Avatar({
         boxShadow: ring ? '0 0 0 2px var(--surface)' : undefined,
       }}
     >
-      {avatarUrl ? (
-        <img src={avatarUrl} alt={name ?? ''} className="h-full w-full rounded-full object-cover" />
+      {avatarUrl && avatarUrl !== failedUrl ? (
+        <img
+          src={avatarUrl}
+          alt={name ?? ''}
+          // Google 頭像會依來源網址拒絕載入，不送來源才穩定拿得到
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(avatarUrl)}
+          className="h-full w-full rounded-full object-cover"
+        />
       ) : (
         <span>{initialOf(name)}</span>
       )}

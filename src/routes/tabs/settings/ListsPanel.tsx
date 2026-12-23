@@ -133,16 +133,16 @@ export default function ListsPanel() {
 
   return (
     <>
-      <p className="mb-3 text-[12.5px] text-ink-3">
+      <p className="mb-3 text-sm text-ink-3">
         #標籤用來整理書籤，一個地點可以有多個，也可以都不加。地圖上的圖示和顏色依地點類型顯示。
       </p>
 
       {error && (
-        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>
+        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>
       )}
 
       {loading ? (
-        <div className="py-10 text-center text-[13px] text-ink-3">載入中…</div>
+        <div className="py-10 text-center text-sm text-ink-3">載入中…</div>
       ) : (
         <div className="flex flex-col gap-[10px]">
           {lists.map((l) =>
@@ -158,13 +158,13 @@ export default function ListsPanel() {
               />
             ) : (
               <div key={l.id} className="flex items-center gap-3 rounded-lg bg-surface p-[12px] shadow-1">
-                <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{tagLabel(l.name)}</span>
+                <span className="min-w-0 flex-1 truncate text-base font-bold">{tagLabel(l.name)}</span>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => openEdit(l)}
                   aria-label={`編輯 ${tagLabel(l.name)}`}
-                  className="flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
+                  className="tap flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
                 >
                   <Icon name="edit" size={16} />
                 </button>
@@ -173,7 +173,7 @@ export default function ListsPanel() {
                   disabled={busy}
                   onClick={() => void doDelete(l)}
                   aria-label={`刪除 ${tagLabel(l.name)}`}
-                  className="flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
+                  className="tap flex h-8 w-8 items-center justify-center text-ink-3 active:scale-90 disabled:opacity-50"
                 >
                   <Icon name="trash" size={16} />
                 </button>
@@ -194,7 +194,7 @@ export default function ListsPanel() {
             <button
               type="button"
               onClick={openAdd}
-              className="flex w-full items-center justify-center gap-2 rounded-[14px] bg-primary-soft py-[14px] font-bold text-primary-deep active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] font-bold text-primary-deep active:scale-[0.99]"
               style={{ border: '1.5px dashed var(--primary)' }}
             >
               <Icon name="plus" size={18} /> 新增標籤
@@ -202,7 +202,7 @@ export default function ListsPanel() {
           )}
 
           {lists.length === 0 && editor !== 'add' && (
-            <p className="mt-1 text-center text-[12.5px] text-ink-3">
+            <p className="mt-1 text-center text-sm text-ink-3">
               還沒有標籤。在地圖加入書籤時選/新增 #標籤，或在這裡新增。
             </p>
           )}
@@ -248,7 +248,7 @@ function ListEditorCard({
             }
           }}
           placeholder="標籤名稱，例如 #美食、#夜景"
-          className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface-2 px-3 py-[8px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white"
+          className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface-2 px-3 py-[8px] text-base text-ink outline-none focus:border-primary focus:bg-white"
         />
       </div>
 
@@ -257,7 +257,7 @@ function ListEditorCard({
           type="button"
           disabled={busy || !name.trim()}
           onClick={onSave}
-          className="flex-1 rounded-md bg-primary px-3 py-[9px] text-[13.5px] font-bold text-white active:scale-[0.98] disabled:opacity-60"
+          className="flex-1 rounded-md bg-primary px-3 py-[9px] text-sm font-bold text-white active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
         >
           {saveLabel}
         </button>
@@ -265,7 +265,7 @@ function ListEditorCard({
           type="button"
           disabled={busy}
           onClick={onCancel}
-          className="rounded-md px-4 py-[9px] text-[13.5px] font-bold text-ink-3"
+          className="rounded-md px-4 py-[9px] text-sm font-bold text-ink-3"
         >
           取消
         </button>

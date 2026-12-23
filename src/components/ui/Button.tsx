@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
-// 共用按鈕，變體對應 prototype 的 .btn 系列（primary/ghost/soft/dark/plain）。
-type Variant = 'primary' | 'ghost' | 'soft' | 'dark' | 'plain'
+// 共用按鈕，變體對應 prototype 的 .btn 系列（primary/ghost/soft/dark/plain），另有刪除用的 danger。
+type Variant = 'primary' | 'ghost' | 'soft' | 'dark' | 'plain' | 'danger'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
@@ -10,14 +10,18 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const base =
-  'inline-flex items-center justify-center gap-[9px] whitespace-nowrap rounded-md px-5 py-[15px] font-sans text-base font-bold transition active:scale-[0.97] disabled:opacity-60 disabled:active:scale-100'
+  'inline-flex items-center justify-center gap-[9px] whitespace-nowrap rounded-md px-5 py-[15px] font-sans text-base font-bold transition active:scale-[0.97] disabled:active:scale-100'
+
+const off = 'disabled:border-transparent disabled:bg-off disabled:text-off-ink disabled:shadow-none'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-primary text-white shadow-[0_6px_16px_rgba(122,108,240,0.35)] active:bg-primary-deep',
-  ghost: 'bg-surface text-ink border border-line shadow-1',
-  soft: 'bg-primary-soft text-primary-deep',
-  dark: 'bg-ink text-white',
-  plain: 'bg-transparent text-ink-3',
+  primary: `bg-primary text-white shadow-[0_2px_8px_rgba(60,46,120,0.2)] active:bg-primary-deep ${off}`,
+  ghost: `bg-surface text-ink border border-line-strong shadow-1 ${off}`,
+  soft: `bg-primary-soft text-primary-deep ${off}`,
+  dark: `bg-ink text-white ${off}`,
+  plain: 'bg-transparent text-ink-3 disabled:opacity-60',
+  // 用深紅底：--danger 上的白字只有 3.29:1
+  danger: `bg-danger-ink text-white ${off}`,
 }
 
 export default function Button({

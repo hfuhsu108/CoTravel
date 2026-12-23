@@ -64,7 +64,7 @@ export default function MoveRemoveActions({
           type="button"
           disabled={busy || otherDays.length === 0}
           onClick={() => setPickerOpen((o) => !o)}
-          className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:opacity-50"
+          className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
         >
           <Icon name="calendar" size={16} /> 改排日期
         </button>
@@ -73,7 +73,7 @@ export default function MoveRemoveActions({
             type="button"
             disabled={busy}
             onClick={() => void run(onUnschedule)}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-line py-[14px] text-base font-bold text-ink-2 active:scale-[0.98] disabled:opacity-50"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-line py-[14px] text-base font-bold text-ink-2 active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
           >
             <Icon name="unschedule" size={16} /> 移出這天
           </button>
@@ -84,14 +84,14 @@ export default function MoveRemoveActions({
             onClick={() => {
               if (confirmRemove()) void run(onRemove)
             }}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-pink-soft py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-pink-soft py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
           >
             <Icon name="trash" size={16} /> {removeLabel}
           </button>
         )}
       </div>
       {bookmarked && (
-        <div className="mt-2 flex items-center justify-between gap-3 text-[12.5px] text-ink-3">
+        <div className="mt-2 flex items-center justify-between gap-3 text-sm text-ink-3">
           <span>移出這天後仍留在書籤，可再排到別天。</span>
           <button
             type="button"
@@ -108,7 +108,7 @@ export default function MoveRemoveActions({
 
       {pickerOpen && (
         <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3">
-          <div className="mb-2 text-[13px] font-bold text-ink-2">改排到哪一天？</div>
+          <div className="mb-2 text-sm font-bold text-ink-2">改排到哪一天？</div>
           <DayChoiceGrid
             days={days}
             currentDayId={currentDayId}

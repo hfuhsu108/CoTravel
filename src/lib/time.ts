@@ -47,6 +47,14 @@ export function formatDurationZh(min: number | null | undefined): string {
   return `${h} 小時 ${m} 分`
 }
 
+// 可能超過一天的時長（提醒提前量）：'1 天 2 小時'
+export function formatLongDurationZh(min: number): string {
+  const d = Math.floor(min / 1440)
+  const rest = min % 1440
+  if (d === 0) return formatDurationZh(min)
+  return rest === 0 ? `${d} 天` : `${d} 天 ${formatDurationZh(rest)}`
+}
+
 // IANA 時區的城市片段（'America/Los_Angeles' → 'Los Angeles'）。
 export function tzCity(tz: string): string {
   const seg = tz.split('/').pop() ?? tz

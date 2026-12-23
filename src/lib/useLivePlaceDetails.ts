@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMapsLibrary } from '@vis.gl/react-google-maps'
 
+export const HOURS_UNKNOWN = '未提供'
+
 // 即時抓的地點資訊（不持久化；抓不到回 null、不影響編輯）
 export interface LiveDetails {
   rating: number | null
@@ -44,7 +46,7 @@ export function useLivePlaceDetails(
       raw && {
         rating: raw.rating,
         address: raw.address,
-        hoursToday: hoursOn(raw.weekdayDescs, visitDate) ?? '未提供',
+        hoursToday: hoursOn(raw.weekdayDescs, visitDate) ?? HOURS_UNKNOWN,
       },
     [raw, visitDate],
   )

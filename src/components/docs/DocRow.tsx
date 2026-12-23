@@ -31,13 +31,13 @@ export default function DocRow({
       className="flex w-full items-start gap-3 rounded-lg bg-surface p-3 text-left shadow-1 transition active:scale-[0.99]"
       style={disabled ? { opacity: 0.5, boxShadow: 'none', filter: 'grayscale(.6)' } : undefined}
     >
-      <span className="flex h-[54px] w-[46px] flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
+      <span className="flex h-[54px] w-[46px] flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
         <Icon name={doc.kind === 'note' ? 'note' : categoryIcon(doc.category)} size={22} />
       </span>
 
       <div className="min-w-0 flex-1">
-        <div className="break-words text-[14.5px] font-bold leading-[1.3]">{doc.file_name}</div>
-        <div className="mt-[2px] text-[12.5px] font-semibold text-ink-3">
+        <div className="break-words text-base font-bold leading-[1.3]">{doc.file_name}</div>
+        <div className="mt-[2px] text-sm font-semibold text-ink-3">
           {categoryLabel(doc.category)}
           {doc.kind === 'note' ? ' · 備忘錄' : ''}
         </div>
@@ -52,17 +52,17 @@ export default function DocRow({
           {doc.kind === 'file' &&
             (cached ? (
               // 強調「這台」：文件兩人共用，但下載是各自裝置的事
-              <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-[2px] text-[11px] font-bold text-ok-ink">
+              <span className="inline-flex items-center gap-1 rounded-sm bg-ok-soft px-2 py-[2px] text-xs font-bold text-ok-ink">
                 <Icon name="saved" size={12} /> 這台已下載
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-line px-2 py-[2px] text-[11px] font-bold text-ink-2">
+              <span className="inline-flex items-center gap-1 rounded-sm bg-line px-2 py-[2px] text-xs font-bold text-ink-2">
                 {/* 只是還在雲端、沒存到這台，不是斷線：用一般雲朵 */}
                 <Icon name="cloud" size={12} /> 這台未下載
               </span>
             ))}
           {linkedCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-[2px] text-[11px] font-bold text-primary-deep">
+            <span className="inline-flex items-center gap-1 rounded-sm bg-primary-soft px-2 py-[2px] text-xs font-bold text-primary-deep">
               <Icon name="link" size={12} /> 已連結 {linkedCount} 處
             </span>
           )}

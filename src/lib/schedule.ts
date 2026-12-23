@@ -29,7 +29,7 @@ export function formatMin(min: number | null | undefined): string {
   return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`
 }
 
-const DEFAULT_STAY_MIN = 60 // 未設定停留時的預設值（功能：以 1 小時為預設進行計算）
+export const DEFAULT_STAY_MIN = 60 // 未設定停留時的預設值（功能：以 1 小時為預設進行計算）
 
 // 依當天排序後的項目 + 相鄰交通，算每項的有效抵達/停留/離開（含手填旗標）。
 // dayDate（'YYYY-MM-DD'）供跨站時間串接的時差修正（功能 4：相鄰站時區不同時加上偏移差）。

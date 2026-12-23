@@ -3,8 +3,10 @@ import type { Session, User } from '@supabase/supabase-js'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { supabase } from './supabase'
 import { upsertMyProfile } from './api'
-import { isPushSupported, subscribeToPush } from './pushSubscription'
-import { saveLastAuth, loadLastAuth, clearLastAuth, type LastAuth } from './offline/lastAuth'
+import { isNetworkError } from './errMessage'
+import { isPushSupported, stopPushOnDevice, subscribeToPush } from './pushSubscription'
+import { saveLastAuth, loadLastAuth, type LastAuth } from './offline/lastAuth'
+import { clearDeviceData } from './offline/clearDeviceData'
 
 interface AuthContextValue {
   session: Session | null
@@ -34,37 +36,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     }
     // 初次載入：讀現有 session（OAuth 回跳的 code 也會在此被 supabase-js 交換）
-    const sessionPromise = supabase.auth.getSession().then(({ data }) => data.session)
-    if (!navigator.onLine) {
-      // 離線：token 過期時 getSession 會等網路刷新而卡住——2.5 秒沒回就走離線授權，
-      // 之後若 promise 仍回來（含恢復連線後），下面的 then 會補上真 session
-      const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 2500))
-      void Promise.race([sessionPromise, timeout]).then((res) => {
-        if (!active) return
-        if (res === 'timeout' || res === null) {
-          setOfflineUser(loadLastAuth())
-          setLoading(false)
-        } else {
-          finish(res)
-        }
-      })
-      sessionPromise
-        .then((s) => {
-          if (active && s) {
-            setOfflineUser(null)
-            setSession(s)
-          }
-        })
-        .catch(() => {})
-    } else {
-      sessionPromise.then(finish).catch(() => finish(null))
+    const lastAuth = loadLastAuth()
+    const sessionPromise = supabase.auth.getSession().then(({ data, error }) => {
+      // 續期時連不上：不是「沒登入」，不可把人踢去登入頁
+      if (error && isNetworkError(error)) throw error
+      return data.session
+    })
+    // 登入過的人：離線、或「連著 Wi-Fi 但其實沒網路」時 getSession 會卡在續期——
+    // 等不到就先走離線授權進唯讀模式；之後 promise 若回來或自動續期成功，會補上真的 session
+    let timer: number | undefined
+    const goOffline = () => {
+      if (!active) return
+      setOfflineUser(lastAuth)
+      setLoading(false)
     }
+    if (lastAuth) timer = window.setTimeout(goOffline, navigator.onLine ? 6000 : 2500)
+    sessionPromise
+      .then((s) => {
+        window.clearTimeout(timer)
+        if (!active) return
+        if (!s && lastAuth && !navigator.onLine) {
+          goOffline()
+          return
+        }
+        setOfflineUser(null)
+        finish(s)
+      })
+      .catch(() => {
+        window.clearTimeout(timer)
+        if (lastAuth) goOffline()
+        else finish(null)
+      })
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next)
       if (next) setOfflineUser(null)
     })
     return () => {
       active = false
+      window.clearTimeout(timer)
       sub.subscription.unsubscribe()
     }
   }, [])
@@ -76,6 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) return
     // 順手留一份登入摘要，供下次離線開 App 時進唯讀模式（欄位取法同 TripList 的頭像來源）
     const meta = (user.user_metadata ?? {}) as Record<string, unknown>
+    // 登入過期後換了另一個人登入（沒經過登出）：前一位的機票、證件、行程不可留給他看
+    const last = loadLastAuth()
+    if (last && last.id !== user.id) void clearDeviceData()
     saveLastAuth({
       id: user.id,
       name: (meta.full_name as string) || (meta.name as string) || user.email?.split('@')[0] || '我',
@@ -112,10 +124,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { needsConfirm: !data.session }
     },
     async signOut() {
+      const userId = session?.user.id
+      let pushStopped = false
+      if (userId) {
+        try {
+          pushStopped = await stopPushOnDevice(userId)
+        } catch (e) {
+          console.warn('[auth] 停止這台裝置的推播失敗', e)
+        }
+      }
       const { error } = await supabase.auth.signOut()
-      if (error) throw error
-      // 清掉離線授權，否則登出後離線重開仍會看到前帳號資料
-      clearLastAuth()
+      if (error) {
+        // 沒登出成功就要維持原狀，提醒不能從此收不到
+        if (pushStopped && userId) await subscribeToPush(userId)
+        throw error
+      }
+      // 清掉離線授權與離線副本，否則登出後離線重開仍會看到前帳號的機票、證件與行程
+      await clearDeviceData()
       setOfflineUser(null)
     },
   }

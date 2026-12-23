@@ -16,6 +16,7 @@ import { badgeKeyOf, badgeOf } from '../../lib/placeCategory'
 import Icon, { type IconName } from '../Icon'
 import MapCircle from './MapCircle'
 import DayRoutes, { type RouteStop } from './DayRoutes'
+import { revealShift } from '../../lib/mapReveal'
 
 interface TripMapProps {
   dayItems: Item[] // 當天 scheduled（point + area），已依 order_index 排序
@@ -38,6 +39,8 @@ interface TripMapProps {
   // 視野改為框住所有符合的點
   bookmarkLabels?: Map<string, string>
   fitOverride?: google.maps.LatLngLiteral[] | null
+  panelOpen?: boolean // 手機行程面板展開：蓋住地圖下半，取景時要避開
+  revealTarget?: { lat: number | null; lng: number | null } | null // 開著小卡的那個地點：不可被小卡或面板蓋住
 }
 
 // 無項目時的預設視野（日本中心、低縮放）；有項目則 fitBounds 覆蓋。
@@ -61,6 +64,8 @@ export default function TripMap({
   myLocation,
   bookmarkLabels,
   fitOverride,
+  panelOpen = false,
+  revealTarget = null,
 }: TripMapProps) {
   // 載入 places library（POI 點擊查詳情用）；同時確保 Place 建構子可用
   const placesLib = useMapsLibrary('places')
@@ -149,7 +154,10 @@ export default function TripMap({
     >
       {onBoundsChanged && <BoundsReporter onChange={onBoundsChanged} />}
       <ZoomReporter onChange={setZoom} />
-      <FitBounds coords={fit.coords} singleZoom={fit.singleZoom} />
+      <FitBounds coords={fit.coords} singleZoom={fit.singleZoom} panelOpen={panelOpen} />
+      {revealTarget?.lat != null && revealTarget.lng != null && (
+        <RevealTarget lat={revealTarget.lat} lng={revealTarget.lng} />
+      )}
       <DayRoutes stops={stops} transportByPair={transportByPair} visible={showRoute} />
 
       {/* 區域：地理圓圈 + 中央標籤 */}
@@ -239,26 +247,91 @@ export default function TripMap({
   )
 }
 
-// 有座標就 fitBounds，單點則置中放大（縮放依來源：當天項目 14、目的地退路 11）；座標變動才重算
+// 小卡固定在上方，剛點的標記常被自己的小卡蓋住：移動地圖讓它露出來（使用者 2026-12-23）
+function RevealTarget({ lat, lng }: { lat: number; lng: number }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map) return
+    const card = document.querySelector('[data-map-card]')
+    if (!card) return
+    function reveal() {
+      const proj = map?.getProjection()
+      const center = map?.getCenter()
+      const at = proj?.fromLatLngToPoint(new google.maps.LatLng(lat, lng))
+      const mid = center && proj?.fromLatLngToPoint(center)
+      if (!map || !card || !at || !mid) return
+      const box = map.getDiv().getBoundingClientRect()
+      const cardBox = card.getBoundingClientRect()
+      const panel = document.querySelector('[data-day-drawer]')?.getBoundingClientRect()
+      const scale = 2 ** (map.getZoom() ?? DEFAULT_ZOOM)
+      const shift = revealShift({
+        x: (at.x - mid.x) * scale + box.width / 2,
+        y: (at.y - mid.y) * scale + box.height / 2,
+        width: box.width,
+        cardTop: cardBox.top - box.top,
+        cardBottom: cardBox.bottom - box.top,
+        panelTop: panel ? panel.top - box.top : box.height,
+      })
+      if (shift) map.panBy(shift.dx, shift.dy)
+    }
+    // 評分、營業時間晚一點才到，小卡會變高：高度變了就再看一次。首次觀察也會觸發
+    const ro = new ResizeObserver(reveal)
+    ro.observe(card)
+    // 從搜尋按「查看」會同時換天重新取景，等它停下來再判斷；過了這段時間就不再動使用者的畫面
+    const idle = map.addListener('idle', reveal)
+    const stop = window.setTimeout(() => idle.remove(), 1500)
+    return () => {
+      ro.disconnect()
+      idle.remove()
+      window.clearTimeout(stop)
+    }
+  }, [map, lat, lng])
+  return null
+}
+
+// 視野至少涵蓋的範圍（從中心往外的緯度）。同一間飯店早出晚歸、或幾家店擠在一起時，
+// 直接 fitBounds 會放大到只剩一塊建地，看不出在城市的哪裡
+const MIN_HALF_SPAN = { cluster: 0.003, single: 0.007, city: 0.055 }
+
+// 有座標就 fitBounds（單點的範圍依來源：當天項目看街區、目的地退路看城市）；座標變動才重算
 function FitBounds({
   coords,
   singleZoom,
+  panelOpen,
 }: {
   coords: google.maps.LatLngLiteral[]
   singleZoom: number
+  panelOpen: boolean
 }) {
   const map = useMap()
   const key = coords.map((c) => `${c.lat.toFixed(5)},${c.lng.toFixed(5)}`).join('|')
+  // 開關面板不重新取景（使用者可能正在看別處），只在換天等重算時採用當下狀態
+  const panelOpenRef = useRef(panelOpen)
+  panelOpenRef.current = panelOpen
   useEffect(() => {
     if (!map || coords.length === 0) return
-    if (coords.length === 1) {
-      map.setCenter(coords[0])
-      map.setZoom(singleZoom)
-      return
-    }
     const b = new google.maps.LatLngBounds()
     coords.forEach((c) => b.extend(c))
-    map.fitBounds(b, 64)
+    const lats = coords.map((c) => c.lat)
+    const lngs = coords.map((c) => c.lng)
+    const lat = (Math.min(...lats) + Math.max(...lats)) / 2
+    const lng = (Math.min(...lngs) + Math.max(...lngs)) / 2
+    const half =
+      new Set(key.split('|')).size > 1
+        ? MIN_HALF_SPAN.cluster
+        : singleZoom < 14
+          ? MIN_HALF_SPAN.city
+          : MIN_HALF_SPAN.single
+    b.extend({ lat: lat - half, lng })
+    b.extend({ lat: lat + half, lng })
+    // 上方讓出頂列與日期列；面板展開時從地圖一半的高度開始（見 DaySidebar 的 top-1/2）
+    const height = map.getDiv().clientHeight
+    map.fitBounds(b, {
+      top: 140,
+      bottom: panelOpenRef.current ? height / 2 + 28 : 40,
+      left: 40,
+      right: 40,
+    })
     // coords 以 key 字串代表，故 exhaustive-deps 對 coords 的告警可忽略
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key, singleZoom])
@@ -416,7 +489,7 @@ function CircleMarker({
             boxShadow: 'var(--sh-1)',
             fontFamily: 'var(--ff-round)',
             fontWeight: 800,
-            fontSize: 11,
+            fontSize: 12,
             lineHeight: '15px',
             textAlign: 'center',
           }}
@@ -439,7 +512,7 @@ function CircleMarker({
             boxShadow: 'var(--sh-1)',
             fontFamily: 'var(--ff-round)',
             fontWeight: 800,
-            fontSize: 10.5,
+            fontSize: 12,
             lineHeight: '16px',
           }}
         >
@@ -454,12 +527,12 @@ function AreaLabel({ name }: { name: string }) {
   return (
     <span
       style={{
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 800,
         color: 'var(--primary-deep)',
         background: '#fff',
         padding: '3px 8px',
-        borderRadius: 99,
+        borderRadius: 8,
         boxShadow: 'var(--sh-1)',
         whiteSpace: 'nowrap',
         fontFamily: 'var(--ff)',

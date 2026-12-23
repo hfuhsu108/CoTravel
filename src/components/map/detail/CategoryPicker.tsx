@@ -23,8 +23,8 @@ export default function CategoryPicker({ value, busy = false, onChange }: Catego
             onClick={() => {
               if (!selected) onChange(c)
             }}
-            className={`inline-flex items-center gap-1 rounded-full px-[11px] py-[5px] text-[12.5px] font-bold active:scale-95 disabled:opacity-50 ${
-              selected ? 'bg-primary text-white' : 'bg-line text-ink-2'
+            className={`inline-flex items-center gap-1 rounded-sm px-[11px] py-[5px] text-sm font-bold active:scale-95 disabled:opacity-50 ${
+              selected ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-line text-ink-2'
             }`}
           >
             <Icon name={CATEGORY_ICONS[c]} size={12} />

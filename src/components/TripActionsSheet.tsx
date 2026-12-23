@@ -53,7 +53,7 @@ export default function TripActionsSheet({
         {view === 'menu' && (
           <>
             <h2 className="mb-1 text-xl font-bold">{trip.name}</h2>
-            <p className="mb-4 text-[13px] text-ink-3">選擇要進行的操作</p>
+            <p className="mb-4 text-sm text-ink-3">選擇要進行的操作</p>
             <div className="flex flex-col gap-3">
               <MenuRow
                 icon="link"
@@ -89,7 +89,7 @@ export default function TripActionsSheet({
                 type="button"
                 onClick={() => setView('menu')}
                 aria-label="返回"
-                className="flex h-8 w-8 items-center justify-center text-ink-3"
+                className="tap flex h-8 w-8 items-center justify-center text-ink-3"
               >
                 <Icon name="back" size={20} />
               </button>
@@ -111,7 +111,7 @@ export default function TripActionsSheet({
                 type="button"
                 onClick={() => setView('menu')}
                 aria-label="返回"
-                className="flex h-8 w-8 items-center justify-center text-ink-3"
+                className="tap flex h-8 w-8 items-center justify-center text-ink-3"
               >
                 <Icon name="back" size={20} />
               </button>
@@ -120,9 +120,9 @@ export default function TripActionsSheet({
             <p className="mb-5 text-sm leading-[1.6] text-ink-2">
               這會永久刪除整趟旅程的每日行程、地圖項目、交通、文件與清單，且無法復原。旅伴也將失去存取。
             </p>
-            {err && <p className="mb-3 text-[13px] text-danger-ink">{err}</p>}
+            {err && <p className="mb-3 text-sm text-danger-ink">{err}</p>}
             <div className="flex flex-col gap-2">
-              <Button variant="dark" block disabled={busy} onClick={handleDelete} className="!bg-danger">
+              <Button variant="danger" block disabled={busy} onClick={handleDelete}>
                 <Icon name="trash" size={18} /> {busy ? '刪除中…' : '確定刪除'}
               </Button>
               <Button variant="plain" block disabled={busy} onClick={() => setView('menu')}>
@@ -156,7 +156,7 @@ function MenuRow({
       className="flex items-center gap-3 rounded-lg border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99]"
     >
       <span
-        className="flex h-11 w-11 flex-none items-center justify-center rounded-[13px]"
+        className="flex h-11 w-11 flex-none items-center justify-center rounded-md"
         style={
           danger
             ? { background: '#ffeef0', color: 'var(--danger)' }
@@ -166,8 +166,8 @@ function MenuRow({
         <Icon name={icon} size={22} />
       </span>
       <div>
-        <div className={`text-[15px] font-bold ${danger ? 'text-danger-ink' : ''}`}>{title}</div>
-        <div className="text-[12.5px] text-ink-3">{subtitle}</div>
+        <div className={`text-base font-bold ${danger ? 'text-danger-ink' : ''}`}>{title}</div>
+        <div className="text-sm text-ink-3">{subtitle}</div>
       </div>
     </button>
   )

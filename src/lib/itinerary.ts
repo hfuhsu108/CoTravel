@@ -214,7 +214,32 @@ export type ItemPatch = Partial<
   >
 >
 
-export async function updateItem(id: string, patch: ItemPatch): Promise<Item> {
+// 旅伴在我編輯期間先改了同一欄。current＝資料庫現在的樣子，讓畫面顯示對方改成什麼
+export class ItemConflictError extends Error {
+  constructor(readonly current: Item) {
+    super('旅伴剛改過這一欄，你打的內容還沒儲存')
+  }
+}
+
+// 存的時間帶秒（12:00:00）、畫面上不帶，比較前要對齊
+const comparable = (v: unknown) =>
+  typeof v === 'string' && /^\d\d:\d\d:\d\d$/.test(v) ? v.slice(0, 5) : (v ?? null)
+
+// base＝開始編輯時看到的值：資料庫還是那個值才寫入，否則後存的人會無聲蓋掉先存的人。
+// 不給 base 就照舊直接寫（背景補資料、使用者已看過對方的值並決定覆蓋）。
+export async function updateItem(id: string, patch: ItemPatch, base?: ItemPatch): Promise<Item> {
+  if (base) {
+    // 先讀再比，不把原值放進更新條件：條件走網址，長備註會超過網址長度上限
+    const { data, error } = await supabase.from('items').select('*').eq('id', id).maybeSingle()
+    if (error) throw error
+    if (!data) throw new Error('這個地點已經被旅伴刪除')
+    const current = data as Item
+    const matches = (want: ItemPatch) =>
+      Object.entries(want).every(([k, v]) => comparable(current[k as keyof Item]) === comparable(v))
+    // 兩人剛好改成一樣（或上一次其實寫成了、只是沒收到回應）：不算衝突
+    if (matches(patch)) return current
+    if (!matches(base)) throw new ItemConflictError(current)
+  }
   const { data, error } = await supabase.from('items').update(patch).eq('id', id).select().single()
   if (error) throw error
   return data as Item
@@ -235,8 +260,12 @@ export async function moveItemToDay(itemId: string, dayId: string, position: 'en
   return data as Item
 }
 
-// 同一天內依新順序批次寫 order_index（各列獨立、無唯一約束，可並行）
-export async function reorderItems(orderedIds: string[]): Promise<void> {
+// 同一天內依新順序寫 order_index。走資料庫函式一次寫完，斷線時不會只改到一半。
+// 函式還不存在（第 15 節 SQL 未跑）時退回逐筆寫入。
+export async function reorderItems(dayId: string, orderedIds: string[]): Promise<void> {
+  const { error: rpcError } = await supabase.rpc('reorder_day_items', { p_day: dayId, p_ids: orderedIds })
+  if (!rpcError) return
+  if (rpcError.code !== 'PGRST202') throw rpcError
   await Promise.all(
     orderedIds.map((id, i) =>
       supabase
@@ -259,28 +288,8 @@ export async function removeItem(id: string): Promise<void> {
 // 複製景點（功能 3）：插在原項目之後。保留來源特性（含 lodging_id → 飯店複本仍帶床標記），
 // 但 lodging_auto=false，住宿編輯重產生時不會刪到這筆手動複本。不複製時間/備註（複本為新的造訪）。
 export async function duplicateItem(source: Item): Promise<Item> {
-  // 同天且排在來源之後者往後挪一位，騰出緊接在後的位置（書籤無 day_id 則免挪）
-  if (source.day_id) {
-    const { data: later, error: selErr } = await supabase
-      .from('items')
-      .select('id, order_index')
-      .eq('day_id', source.day_id)
-      .gt('order_index', source.order_index)
-    if (selErr) throw selErr
-    await Promise.all(
-      (later ?? []).map((r) => {
-        const row = r as { id: string; order_index: number }
-        return supabase
-          .from('items')
-          .update({ order_index: row.order_index + 1 })
-          .eq('id', row.id)
-          .then(({ error }) => {
-            if (error) throw error
-          })
-      }),
-    )
-  }
-  return await addItem({
+  // 先加在當天最後，成功了再移到來源後面：移動失敗頂多位置在最後，不會把原本的順序弄亂
+  const copy = await addItem({
     trip_id: source.trip_id,
     type: source.type,
     status: source.status,
@@ -298,8 +307,45 @@ export async function duplicateItem(source: Item): Promise<Item> {
     timezone: source.timezone,
     lodging_id: source.lodging_id,
     lodging_auto: false,
-    order_index: source.order_index + 1,
+    order_index: source.day_id ? undefined : source.order_index + 1,
   })
+  if (source.day_id) {
+    try {
+      const { data, error } = await supabase
+        .from('items')
+        .select('id')
+        .eq('day_id', source.day_id)
+        .neq('id', copy.id)
+        .order('order_index', { ascending: true })
+      if (error) throw error
+      const ids = (data ?? []).map((r) => (r as { id: string }).id)
+      ids.splice(ids.indexOf(source.id) + 1, 0, copy.id)
+      await reorderItems(source.day_id, ids)
+    } catch (e) {
+      // 複本已建立，這時報「複製失敗」會讓人再按一次、多出一份
+      console.warn('[itinerary] 複製後移動位置失敗，複本留在當天最後', e)
+    }
+  }
+  return copy
+}
+
+// 「復原」換天／排入／移出（使用者 2026-12-23）：放回原本的日期與順序。
+// 只在日期還是自己剛改成的那天才寫，這幾秒內旅伴又搬過就不蓋掉。
+export async function restorePlacement(before: Item, movedTo: string | null): Promise<Item> {
+  const q = supabase
+    .from('items')
+    .update({
+      day_id: before.day_id,
+      status: before.status,
+      order_index: before.order_index,
+      is_bookmarked: before.is_bookmarked,
+    })
+    .eq('id', before.id)
+  const { data, error } = await (movedTo === null ? q.is('day_id', null) : q.eq('day_id', movedTo)).select()
+  if (error) throw error
+  const row = (data as Item[] | null)?.[0]
+  if (!row) throw new Error(`「${displayName(before)}」剛被旅伴改過日期或刪除，沒有復原`)
+  return row
 }
 
 // 移出當天、留在書籤：比照旅程縮短時的退回書籤（tripDates），不刪資料
@@ -332,9 +378,30 @@ export async function removeFromBookmarks(item: Item): Promise<void> {
   }
 }
 
+export interface ItemDocLink {
+  document_id: string
+  item_id: string
+}
+
+// 刪除前先記下地點連結的文件：document_items 會隨地點刪除連帶清掉，復原時要靠這份補回
+export async function listItemDocLinks(itemIds: string[]): Promise<ItemDocLink[]> {
+  if (itemIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('document_items')
+    .select('document_id, item_id')
+    .in('item_id', itemIds)
+  if (error) throw error
+  return (data ?? []) as ItemDocLink[]
+}
+
 // 書籤刪除後的「復原」（使用者 2026-12-17 選定）：用原本的 id 與欄位寫回，旅伴那邊也會看到它回來。
-// 先寫地點再寫候選（候選有外鍵指向地點）。刪除的只會是未排入的書籤筆，沒有交通段要補。
-export async function restoreItems(items: Item[], candidates: AreaCandidate[]): Promise<void> {
+// 先寫地點再寫候選與文件連結（兩者都有外鍵指向地點）。刪除的只會是未排入的書籤筆，沒有交通段要補。
+// 文件在這 6 秒內被刪掉的話連結補不回（外鍵不成立），只略過那幾條，不讓整個復原失敗
+export async function restoreItems(
+  items: Item[],
+  candidates: AreaCandidate[],
+  links: ItemDocLink[] = [],
+): Promise<void> {
   if (items.length > 0) {
     const { error } = await supabase.from('items').insert(items)
     if (error) throw error
@@ -342,6 +409,20 @@ export async function restoreItems(items: Item[], candidates: AreaCandidate[]): 
   if (candidates.length > 0) {
     const { error } = await supabase.from('area_candidates').insert(candidates)
     if (error) throw error
+  }
+  if (links.length > 0) {
+    const { error } = await supabase
+      .from('document_items')
+      .upsert(links, { onConflict: 'document_id,item_id' })
+    if (error) {
+      const results = await Promise.all(
+        links.map((l) =>
+          supabase.from('document_items').upsert(l, { onConflict: 'document_id,item_id' }),
+        ),
+      )
+      const failed = results.filter((r) => r.error).length
+      if (failed > 0) console.warn(`[restoreItems] ${failed} 條文件連結補不回（文件可能已刪除）`)
+    }
   }
 }
 
@@ -415,6 +496,27 @@ export async function addCandidate(input: AddCandidateInput): Promise<AreaCandid
     .single()
   if (error) throw error
   return data as AreaCandidate
+}
+
+// 區域再排一天時把候選店家一起帶過去（Codex 2026-12-17：新區域原本是空的）。
+// 「這天決定去哪間」是各天自己的選擇，不沿用
+export async function copyCandidates(from: AreaCandidate[], toItemId: string): Promise<AreaCandidate[]> {
+  if (from.length === 0) return []
+  const { data, error } = await supabase
+    .from('area_candidates')
+    .insert(
+      from.map((c) => ({
+        item_id: toItemId,
+        name: c.name,
+        lat: c.lat,
+        lng: c.lng,
+        google_place_id: c.google_place_id,
+        notes: c.notes,
+      })),
+    )
+    .select()
+  if (error) throw error
+  return (data ?? []) as AreaCandidate[]
 }
 
 export async function setCandidateChosen(id: string, chosen: boolean): Promise<void> {

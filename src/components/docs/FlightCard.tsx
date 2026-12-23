@@ -77,19 +77,19 @@ export default function FlightCard({
         <div className="flex justify-center">
           <div className="min-h-[34px] w-[3px] bg-primary-soft" />
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[13px] font-bold text-ink-2">
-          <span className="num inline-flex items-center gap-[5px] rounded-full bg-primary-soft px-[10px] py-[2px] text-[13.5px] text-primary-deep">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm font-bold text-ink-2">
+          <span className="num inline-flex items-center gap-[5px] rounded-sm bg-primary-soft px-[10px] py-[2px] text-sm text-primary-deep">
             <Icon name="plane" size={13} />
             {t.flight_no || '航班'}
           </span>
           {durationMin != null && durationMin >= 0 && <span className="num">{formatDurationZh(durationMin)}</span>}
-          {diff && diff !== '同時區' && <span className="num text-primary-deep">· 時差 {diff}</span>}
+          {diff && diff !== '同時區' && <span className="num text-primary-deep">時差 {diff}</span>}
         </div>
 
         <TimeCell>
           {t.arrive_local?.slice(11, 16) ?? '—'}
           {dayShift !== 0 && (
-            <sup className="ml-[2px] text-[11px] text-primary-deep">
+            <sup className="ml-[2px] text-xs text-primary-deep">
               {dayShift > 0 ? `+${dayShift}` : dayShift}
             </sup>
           )}
@@ -99,13 +99,13 @@ export default function FlightCard({
       </div>
 
       {dateOutside && (
-        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-warn-ink">
+        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink">
           航班日期不在旅程日期範圍內
         </div>
       )}
 
       {t.notes && (
-        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-[13px] leading-[1.5] text-ink-2">{t.notes}</div>
+        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">{t.notes}</div>
       )}
 
       <BookingCodes refs={refs} people={people} members={members} meId={meId} onCopy={onCopy} />
@@ -117,7 +117,7 @@ export default function FlightCard({
             e.stopPropagation()
             onViewTicket()
           }}
-          className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-[10px] bg-primary-soft px-3 text-[13px] font-bold text-primary-deep active:scale-[0.98]"
+          className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-md bg-primary-soft px-3 text-sm font-bold text-primary-deep active:scale-[0.98]"
         >
           <Icon name="ticket" size={15} /> 查看機票
         </button>
@@ -128,7 +128,7 @@ export default function FlightCard({
 
 function TimeCell({ children }: { children: ReactNode }) {
   return (
-    <div className="num whitespace-nowrap text-right text-[18px] font-bold leading-[1.35] text-ink">{children}</div>
+    <div className="num whitespace-nowrap text-right text-lg font-bold leading-[1.35] text-ink">{children}</div>
   )
 }
 
@@ -142,10 +142,10 @@ function Dot() {
 
 function Place({ name, terminal }: { name: string; terminal: string | null }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-[15px] font-extrabold leading-[1.35]">
+    <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-base font-extrabold leading-[1.35]">
       <span className="min-w-0 break-words">{name}</span>
       {terminal && (
-        <span className="num rounded-[6px] bg-line px-[6px] text-[12px] font-bold leading-[20px] text-ink-2">
+        <span className="num rounded-sm bg-line px-[6px] text-xs font-bold leading-[20px] text-ink-2">
           {terminal}
         </span>
       )}

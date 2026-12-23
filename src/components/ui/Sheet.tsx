@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { notifyLayerOpen } from '../../lib/backLayers'
 import { useUnsavedGuard } from '../../lib/unsavedGuard'
 import Icon from '../Icon'
 
@@ -75,6 +76,7 @@ export default function Sheet({
 
   // 開啟時焦點移進視窗、關閉後還給原按鈕（鍵盤與讀屏使用者才不會留在背景）
   useEffect(() => {
+    notifyLayerOpen()
     const prev = document.activeElement as HTMLElement | null
     const dialog = dialogRef.current
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })
@@ -146,7 +148,7 @@ export default function Sheet({
         // 暫停時不算在「最上層」判斷內，蓋在上面的 sheet 才收得到 Esc
         data-sheet-dialog={suspended ? undefined : ''}
         style={hiddenStyle}
-        className={`absolute inset-x-0 bottom-0 flex max-h-[92%] flex-col rounded-t-[28px] bg-surface shadow-3 outline-none animate-slideup ${stacked ? 'z-[81]' : 'z-[71]'} ${className}`}
+        className={`absolute inset-x-0 bottom-0 flex max-h-[92%] flex-col rounded-t-xl bg-surface shadow-3 outline-none animate-slideup ${stacked ? 'z-[81]' : 'z-[71]'} ${className}`}
       >
         {/* 原本是拖曳把手，但實際不能拖下關閉，看了反而以為可以拖：拿掉橫條（使用者 2026-12-16 選定），
             保留同樣 20px 高的留白，內容位置不變；離開一律用右上關閉鍵、遮罩或 Esc */}

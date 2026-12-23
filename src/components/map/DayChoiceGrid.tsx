@@ -20,7 +20,7 @@ export default function DayChoiceGrid({
   // 書籤列表「再加一次」用（使用者 2026-12-17 選定）：已排的天照樣可選（同一天可排兩次），只標「已排」
   scheduledCounts?: Map<string, number>
 }) {
-  if (days.length === 0) return <div className="text-[13px] text-ink-3">這趟還沒有天數可排</div>
+  if (days.length === 0) return <div className="text-sm text-ink-3">這趟還沒有天數可排</div>
   return (
     <div className="grid grid-cols-2 gap-2">
       {days.map((d) => {
@@ -39,14 +39,14 @@ export default function DayChoiceGrid({
                   ? `${formatDayChoice(d)}（已排 ${placed} 次，再加一次）`
                   : undefined
             }
-            className={`num flex flex-col items-center justify-center rounded-full border-[1.5px] bg-white px-2 py-[6px] text-[12.5px] font-bold leading-[1.25] shadow-1 active:scale-95 ${
+            className={`num flex flex-col items-center justify-center rounded-md border-[1.5px] bg-white px-2 py-[6px] text-sm font-bold leading-[1.25] shadow-1 active:scale-95 ${
               orig ? 'border-ink-4 text-ink-4 shadow-none' : 'border-transparent text-primary-deep disabled:opacity-50'
             } ${!orig && d.id === viewingDayId ? 'ring-2 ring-primary' : ''}`}
           >
             <span>{formatDayChoice(d)}</span>
-            {orig && <span className="text-[10px]">原定</span>}
+            {orig && <span className="text-xs">原定</span>}
             {!orig && placed > 0 && (
-              <span className="text-[10px] text-ink-3">{placed > 1 ? `已排 ×${placed}` : '已排'}</span>
+              <span className="text-xs text-ink-3">{placed > 1 ? `已排 ×${placed}` : '已排'}</span>
             )}
           </button>
         )

@@ -1,57 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Day, Document, Item } from '../../../lib/types'
 import { displayName, type ItemPatch } from '../../../lib/itinerary'
-import { googleMapsPlaceUrl, kkdaySearchUrl, klookSearchUrl, openExternal } from '../../../lib/deeplinks'
+import { kkdaySearchUrl, klookSearchUrl, openExternal } from '../../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../../lib/useLivePlaceDetails'
 import { formatDurationZh, tzForCoords, tzOffsetLabel, tzLabel } from '../../../lib/time'
 import { formatMin, type EffTime } from '../../../lib/schedule'
 import Icon from '../../Icon'
-import Time24Field from '../../ui/Time24Field'
-import { clearDraft, getDraft, isSaving, saveWithDraft, useDraftsVersion } from '../../../lib/drafts'
+import { isTime24 } from '../../ui/Time24Field'
+import { ClockPanel, DurationPanel, PickerTrigger } from '../../ui/DateTimePickers'
+import { useSyncedText } from '../../../lib/useSyncedText'
 import LinkedDocs from '../../docs/LinkedDocs'
 import ReminderSection from '../../ReminderSection'
 import { DetailHead, InfoRow, Eyebrow } from './parts'
 import MoveRemoveActions from './MoveRemoveActions'
-import TagEditor from './TagEditor'
-import CategoryPicker from './CategoryPicker'
-import { categoryOf } from '../../../lib/placeCategory'
+import { CategoryRow, MapButtons, TagsRow } from './rows'
+import NotesField from './NotesField'
+import DraftNote from './DraftNote'
 
-type DraftField = 'scheduled_time' | 'stay_minutes' | 'departure_time' | 'notes'
-const TIME_FIELDS: DraftField[] = ['scheduled_time', 'stay_minutes', 'departure_time']
-const FIELD_LABEL: Record<DraftField, string> = {
-  scheduled_time: '抵達',
-  stay_minutes: '停留（分）',
-  departure_time: '離開',
-  notes: '備註',
-}
+const STAY_PRESETS = [30, 45, 60, 90, 120, 180]
 
-// 自動儲存失敗的欄位提示：留在欄位旁（不像頁頂錯誤 4 秒就消失），並可重試或改回已存值
-function DraftNote({
-  text,
-  onRetry,
-  onDiscard,
-  retryLabel = '重試',
-}: {
-  text: string
-  onRetry: () => void
-  onDiscard: () => void
-  retryLabel?: string
-}) {
-  return (
-    <div role="alert" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-pink-soft px-3 py-2 text-[12.5px] font-bold text-danger-ink">
-      <span className="flex items-center gap-[6px]">
-        <Icon name="warn" size={13} className="flex-none text-danger" /> {text}
-      </span>
-      <span className="flex gap-3">
-        <button type="button" onClick={onRetry} className="underline underline-offset-2">
-          {retryLabel}
-        </button>
-        <button type="button" onClick={onDiscard} className="text-ink-2 underline underline-offset-2">
-          改回已存
-        </button>
-      </span>
-    </div>
-  )
+function toMinutes(v: string): number | null {
+  const n = Number.parseInt(v, 10)
+  return Number.isFinite(n) ? n : null
 }
 
 interface PlaceDetailProps {
@@ -64,7 +34,7 @@ interface PlaceDetailProps {
   linkedDocs: Document[]
   meId: string
   onManageDocs: () => void
-  onUpdate: (patch: ItemPatch) => Promise<void>
+  onUpdate: (patch: ItemPatch, base?: ItemPatch) => Promise<void>
   onRemove: () => Promise<void>
   onUnschedule: () => Promise<void>
   onDuplicate: () => Promise<void>
@@ -94,72 +64,47 @@ export default function PlaceDetail({
 
   const live = useLivePlaceDetails(item.google_place_id, itemDate)
 
-  // 時間與備註的已存值（共編真實值）；輸入框若有本機草稿則先顯示草稿
-  const saved: Record<DraftField, string> = {
-    scheduled_time: item.scheduled_time?.slice(0, 5) ?? '',
-    stay_minutes: item.stay_minutes != null ? String(item.stay_minutes) : '',
-    departure_time: item.departure_time?.slice(0, 5) ?? '',
-    notes: item.notes ?? '',
-  }
-  const dk = (f: DraftField) => `item:${item.id}:${f}`
-  useDraftsVersion()
-  const [time, setTime] = useState(() => getDraft(dk('scheduled_time')) ?? saved.scheduled_time) // 抵達
-  const [stay, setStay] = useState(() => getDraft(dk('stay_minutes')) ?? saved.stay_minutes)
-  const [departure, setDeparture] = useState(() => getDraft(dk('departure_time')) ?? saved.departure_time)
+  // 三個時間欄：跟著旅伴的更新走，自己改過的存檔時比對原值（見 useSyncedText）
+  const arriveField = useSyncedText(`item:${item.id}:scheduled_time`, item.scheduled_time?.slice(0, 5) ?? '', (v, base) =>
+    onUpdate({ scheduled_time: v || null }, { scheduled_time: base || null }),
+  )
+  const stayField = useSyncedText(`item:${item.id}:stay_minutes`, item.stay_minutes != null ? String(item.stay_minutes) : '', (v, base) =>
+    onUpdate({ stay_minutes: toMinutes(v) }, { stay_minutes: toMinutes(base) }),
+  )
+  const departField = useSyncedText(`item:${item.id}:departure_time`, item.departure_time?.slice(0, 5) ?? '', (v, base) =>
+    onUpdate({ departure_time: v || null }, { departure_time: base || null }),
+  )
+  const timeFields = [
+    { label: '抵達', saved: item.scheduled_time?.slice(0, 5), field: arriveField },
+    { label: '停留', saved: item.stay_minutes, field: stayField },
+    { label: '離開', saved: item.departure_time?.slice(0, 5), field: departField },
+  ]
+  const time = arriveField.value
+  const stay = stayField.value
+  const departure = departField.value
   const [editingAlias, setEditingAlias] = useState(false) // 標題鉛筆行內編輯
   const [aliasDraft, setAliasDraft] = useState('')
-  const [notes, setNotes] = useState(() => getDraft(dk('notes')) ?? saved.notes)
+  const aliasBaseRef = useRef<string | null | undefined>(undefined) // 開始編輯別名時的原值
   const [busy, setBusy] = useState(false)
 
-  // 草稿存在且不在傳送中＝這次寫入失敗（或上次離開前沒寫成），要讓使用者看得出來
-  const unsavedOf = (f: DraftField) => {
-    const d = getDraft(dk(f))
-    return d !== null && !isSaving(dk(f)) && d !== saved[f] ? d : null
+  // 時間選單一次只開一個；收起、換欄、離開頁面都存檔，不必一定要按「完成」
+  const pickers = { arrive: arriveField, stay: stayField, depart: departField }
+  const [picker, setPicker] = useState<keyof typeof pickers | null>(null)
+  function openPicker(k: keyof typeof pickers | null) {
+    if (picker) pickers[picker].commit(pickers[picker].value)
+    setPicker(k === picker ? null : k)
   }
-  const setters: Record<DraftField, (v: string) => void> = {
-    scheduled_time: setTime,
-    stay_minutes: setStay,
-    departure_time: setDeparture,
-    notes: setNotes,
+  function clearPicker(k: keyof typeof pickers) {
+    pickers[k].commit('')
+    setPicker(null)
   }
-  const toPatch: Record<DraftField, (v: string) => ItemPatch> = {
-    scheduled_time: (v) => ({ scheduled_time: v || null }),
-    stay_minutes: (v) => {
-      const n = v.trim() ? Number.parseInt(v, 10) : null
-      return { stay_minutes: n != null && Number.isFinite(n) ? n : null }
-    },
-    departure_time: (v) => ({ departure_time: v || null }),
-    notes: (v) => ({ notes: v.trim() || null }),
-  }
+  const flushRef = useRef<(() => void) | null>(null)
+  flushRef.current = picker ? pickers[picker].flush : null
+  useEffect(() => () => flushRef.current?.(), [])
 
-  async function saveField(f: DraftField, value: string) {
-    setBusy(true)
-    try {
-      await saveWithDraft(dk(f), value, () => onUpdate(toPatch[f](value)))
-    } catch {
-      // 錯誤浮層由 MapTab 顯示；草稿留在本機，欄位旁顯示「尚未儲存＋重試」
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // 與已存值比較（以寫入後的型別比，避免 '' 與 null、'05' 與 5 被當成有改）
-  function changed(f: DraftField, v: string): boolean {
-    const next = Object.values(toPatch[f](v))[0] ?? null
-    const prev = Object.values(toPatch[f](saved[f]))[0] ?? null
-    return next !== prev
-  }
-
-  function commitField(f: DraftField, v: string) {
-    // 改回已存值但前一筆還在送：仍要補送，否則伺服器最後留下的是那筆
-    if (changed(f, v) || isSaving(dk(f))) void saveField(f, v)
-    else if (getDraft(dk(f)) !== null) clearDraft(dk(f)) // 改回已存值＝不再有草稿
-  }
-
-  function discardField(f: DraftField) {
-    clearDraft(dk(f))
-    setters[f](saved[f])
-  }
+  // 草稿提示裡的時長寫成「1 小時 15 分」，不只給一個數字
+  const shown = (label: string, v: string | number | null | undefined) =>
+    v === null || v === undefined || v === '' ? null : label === '停留' ? formatDurationZh(Number(v)) : String(v)
 
   async function saveIfChanged(patch: ItemPatch) {
     setBusy(true)
@@ -172,29 +117,21 @@ export default function PlaceDetail({
     }
   }
 
-  // 備註靠 onBlur 存檔，但切分頁/關閉造成 unmount 不觸發 blur → cleanup 補存未儲存的備註
-  const notesFlushRef = useRef<() => void>(() => {})
-  notesFlushRef.current = () => {
-    if (changed('notes', notes))
-      void saveWithDraft(dk('notes'), notes, () => onUpdate(toPatch.notes(notes))).catch(() => {})
-  }
-  useEffect(() => () => notesFlushRef.current(), [])
-
   // 別名行內編輯（功能 2）：存檔時若等於原名或空白 → alias=null（標題回原名）
-  function saveAlias() {
+  async function saveAlias() {
     const next = aliasDraft.trim()
     const finalAlias = !next || next === item.name ? null : next
-    if (finalAlias !== (item.alias ?? null)) void saveIfChanged({ alias: finalAlias })
     setEditingAlias(false)
+    if (finalAlias === (item.alias ?? null)) return
+    const base = aliasBaseRef.current
+    try {
+      await onUpdate({ alias: finalAlias }, base === undefined ? undefined : { alias: base })
+    } catch {
+      // 沒存成（斷線或旅伴剛改過，原因在錯誤浮層）：回到編輯狀態保留打的字；再存一次＝確定用這個
+      aliasBaseRef.current = undefined
+      setEditingAlias(true)
+    }
   }
-
-  function handleNavigate() {
-    if (item.lat == null || item.lng == null) return
-    openExternal(googleMapsPlaceUrl(item.lat, item.lng, item.google_place_id))
-  }
-
-  const timeInputClass =
-    'num rounded-md border border-line-strong bg-surface-2 px-2 py-[6px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white'
 
   // 系統推算（未手填、但可由相鄰/同站推得的值）提示
   const derivedParts: string[] = []
@@ -216,18 +153,18 @@ export default function PlaceDetail({
               autoFocus
               value={aliasDraft}
               onChange={(e) => setAliasDraft(e.target.value)}
-              onBlur={saveAlias}
+              onBlur={() => void saveAlias()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   e.preventDefault()
-                  saveAlias()
+                  e.currentTarget.blur() // 由 onBlur 存，避免存兩次
                 } else if (e.key === 'Escape') {
                   setEditingAlias(false)
                 }
               }}
-              className="w-full rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-[22px] font-bold text-ink outline-none focus:border-primary focus:bg-white"
+              className="w-full rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-xl font-bold text-ink outline-none focus:border-primary focus:bg-white"
             />
           ) : (
             <span className="inline-flex items-center gap-2">
@@ -237,9 +174,10 @@ export default function PlaceDetail({
                 aria-label="編輯別名"
                 onClick={() => {
                   setAliasDraft(displayName(item))
+                  aliasBaseRef.current = item.alias ?? null
                   setEditingAlias(true)
                 }}
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
+                className="tap flex h-7 w-7 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
               >
                 <Icon name="edit" size={16} />
               </button>
@@ -248,7 +186,7 @@ export default function PlaceDetail({
         }
         badge={
           stationLabel ? (
-            <span className="inline-flex items-center rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
+            <span className="inline-flex items-center rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
               {stationLabel}
             </span>
           ) : undefined
@@ -265,85 +203,97 @@ export default function PlaceDetail({
                 </span>
               )}
               {item.alias && item.alias.trim() && (
-                <span className="text-[12.5px] text-ink-3">原名：{item.name}</span>
+                <span className="text-sm text-ink-3">原名：{item.name}</span>
               )}
             </span>
           ) : undefined
         }
       />
 
-      <InfoRow icon="pin" label="地址" value={live?.address ?? '—'} />
-      <InfoRow icon="clock" label="營業" value={live?.hoursToday ?? '—'} />
+      <MapButtons item={item} />
+
+      {live?.address && <InfoRow icon="pin" label="地址" value={live.address} />}
+      {live?.hoursToday && <InfoRow icon="clock" label="營業" value={live.hoursToday} />}
 
       <div className="my-4">
-        <Eyebrow>時間</Eyebrow>
-        <div className="mt-2 flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-[12px] font-semibold text-ink-3">抵達</span>
-            <Time24Field
-              value={time}
-              disabled={busy}
-              onChange={setTime}
-              onCommit={(v) => commitField('scheduled_time', v)}
-              className={`${timeInputClass} w-[84px] text-center`}
-              ariaLabel="抵達時間"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[12px] font-semibold text-ink-3">停留（分）</span>
-            <input
-              inputMode="numeric"
-              value={stay}
-              disabled={busy}
-              placeholder="—"
-              onChange={(e) => setStay(e.target.value.replace(/[^0-9]/g, ''))}
-              onBlur={() => commitField('stay_minutes', stay)}
-              className={`${timeInputClass} w-[76px]`}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[12px] font-semibold text-ink-3">離開</span>
-            <Time24Field
-              value={departure}
-              disabled={busy}
-              onChange={setDeparture}
-              onCommit={(v) => commitField('departure_time', v)}
-              className={`${timeInputClass} w-[84px] text-center`}
-              ariaLabel="離開時間"
-            />
-          </label>
+        <div className="flex min-h-[24px] items-center justify-between gap-2">
+          <Eyebrow>時間</Eyebrow>
           {showTz && itemTz && (
             <span
               title={tzLabel(itemTz, itemDate)}
-              className="mb-1 rounded-full bg-warn-soft px-[9px] py-[3px] text-[11px] font-bold text-warn-ink"
+              className="rounded-sm bg-warn-soft px-[9px] py-[3px] text-xs font-bold text-warn-ink"
             >
               {tzOffsetLabel(itemTz, itemDate)}
             </span>
           )}
         </div>
+        {/* 停留的字最長（1 小時 15 分），欄寬多給一些 */}
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,1fr)] gap-2">
+          {(
+            [
+              ['arrive', '抵達', time],
+              ['stay', '停留', stay ? formatDurationZh(Number(stay)) : ''],
+              ['depart', '離開', departure],
+            ] as const
+          ).map(([k, label, text]) => (
+            <div key={k} className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-semibold text-ink-3">{label}</span>
+              <PickerTrigger
+                text={text}
+                placeholder="未填"
+                open={picker === k}
+                onClick={() => openPicker(k)}
+                ariaLabel={`${label}${k === 'stay' ? '多久' : '時間'}，${text || '未填'}`}
+              />
+            </div>
+          ))}
+        </div>
+        {(picker === 'arrive' || picker === 'depart') && (
+          <ClockPanel
+            key={picker}
+            value={isTime24(pickers[picker].value) ? pickers[picker].value : ''}
+            onChange={pickers[picker].setValue}
+            onDone={() => openPicker(null)}
+            onClear={pickers[picker].value ? () => clearPicker(picker) : undefined}
+          />
+        )}
+        {picker === 'stay' && (
+          <DurationPanel
+            value={toMinutes(stay)}
+            onChange={(n) => stayField.setValue(String(n))}
+            onDone={(picked) => {
+              stayField.commit(picked === undefined ? stay : String(picked))
+              setPicker(null)
+            }}
+            onClear={stay ? () => clearPicker('stay') : undefined}
+            presets={STAY_PRESETS}
+          />
+        )}
 
-        {TIME_FIELDS.map((f) => {
-          const d = unsavedOf(f)
+        {timeFields.map(({ label, saved, field }) => {
+          const d = field.unsaved
           return d === null ? null : (
             <DraftNote
-              key={f}
-              text={`${FIELD_LABEL[f]} ${d || '（清空）'} 尚未儲存，上次儲存為 ${saved[f] || '未填'}`}
+              key={label}
+              text={
+                field.conflict
+                  ? `旅伴剛把「${label}」改成 ${shown(label, saved) ?? '未填'}，你填的是 ${shown(label, d) ?? '（清空）'}`
+                  : `${label} ${shown(label, d) ?? '（清空）'} 尚未儲存，上次儲存為 ${shown(label, saved) ?? '未填'}`
+              }
               // 按鈕寫出要存的值；重試時欄位也換回這個值，免得欄位顯示另一個（甚至無效的）時間
-              retryLabel={`重試儲存 ${d || '（清空）'}`}
-              onRetry={() => {
-                setters[f](d)
-                void saveField(f, d)
-              }}
-              onDiscard={() => discardField(f)}
+              retryLabel={field.conflict ? `用我的 ${shown(label, d) ?? '（清空）'}` : `重試儲存 ${shown(label, d) ?? '（清空）'}`}
+              discardLabel={field.conflict ? `用旅伴的 ${shown(label, saved) ?? '未填'}` : undefined}
+              onRetry={() => field.retry(d)}
+              onDiscard={field.discard}
             />
           )
         })}
-        {TIME_FIELDS.some((f) => unsavedOf(f) !== null) && (
-          <p className="mt-1 text-[12px] text-ink-3">下方推算與警示仍依上次儲存的時間計算。</p>
+        {timeFields.some(({ field }) => field.unsaved !== null) && (
+          <p className="mt-1 text-xs text-ink-3">下方推算與警示仍依上次儲存的時間計算。</p>
         )}
 
         {derivedParts.length > 0 && (
-          <p className="mt-2 text-[12px] text-ink-3">
+          <p className="mt-2 text-xs text-ink-3">
             系統推算：{derivedParts.join('、')}（填了會以你填的為準）
           </p>
         )}
@@ -353,7 +303,7 @@ export default function PlaceDetail({
             {warnings.map((w) => (
               <p
                 key={w}
-                className="flex items-start gap-[6px] text-[12.5px] font-semibold text-warn-ink"
+                className="flex items-start gap-[6px] text-sm font-semibold text-warn-ink"
               >
                 <Icon name="clock" size={13} className="mt-[1px] flex-none" /> {w}
               </p>
@@ -362,76 +312,32 @@ export default function PlaceDetail({
         )}
       </div>
 
-      <ReminderSection
-        targetType="item"
-        targetId={item.id}
-        targetName={displayName(item)}
-        baseTime={item.scheduled_time?.slice(0, 5) ?? null}
-        baseTz={itemTz}
-        baseDate={itemDate ?? null}
-        meId={meId}
-      />
-
-      <div className="my-4">
-        <Eyebrow>類型</Eyebrow>
-        <div className="mt-2">
-          <CategoryPicker
-            value={categoryOf(item)}
-            busy={busy}
-            onChange={(c) => void saveIfChanged({ place_category: c })}
-          />
-        </div>
-      </div>
-
-      <div className="my-4">
-        <Eyebrow>書籤</Eyebrow>
-        <div className="mt-2">
-          <TagEditor tags={item.tags} busy={busy} onChange={(tags) => void saveIfChanged({ tags })} />
-        </div>
-      </div>
-
-      <div className="my-4">
-        <Eyebrow>備註</Eyebrow>
-        <textarea
-          value={notes}
-          disabled={busy}
-          onChange={(e) => setNotes(e.target.value)}
-          onBlur={() => commitField('notes', notes)}
-          placeholder="想記的事，例如：門票記得帶、早點到避開人潮"
-          rows={3}
-          className="mt-2 w-full resize-none rounded-lg border border-line bg-surface-2 px-[15px] py-[13px] text-[14.5px] leading-[1.55] text-ink-2 outline-none focus:border-primary focus:bg-white"
+      <div className="border-t border-line">
+        <CategoryRow item={item} busy={busy} onChange={(c) => void saveIfChanged({ place_category: c })} />
+        <TagsRow tags={item.tags} busy={busy} onChange={(tags) => void saveIfChanged({ tags })} />
+        <ReminderSection
+          row
+          targetType="item"
+          targetId={item.id}
+          targetName={displayName(item)}
+          baseTime={item.scheduled_time?.slice(0, 5) ?? null}
+          baseTz={itemTz}
+          baseDate={itemDate ?? null}
+          meId={meId}
         />
-        {unsavedOf('notes') !== null && (
-          <DraftNote
-            text="備註尚未儲存，畫面上是你打的內容"
-            onRetry={() => void saveField('notes', notes)}
-            onDiscard={() => discardField('notes')}
-          />
-        )}
+        <LinkedDocs row docs={linkedDocs} onManage={onManageDocs} />
       </div>
 
-      <LinkedDocs docs={linkedDocs} onManage={onManageDocs} />
+      <NotesField item={item} onUpdate={onUpdate} placeholder="想記的事，例如：門票記得帶、早點到避開人潮" rows={3} />
 
       <button
         type="button"
         disabled={busy}
         onClick={() => void onDuplicate()}
-        className="mb-[10px] flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[13px] text-[15px] font-bold text-primary-deep active:scale-[0.98] disabled:opacity-60"
+        className="mb-[10px] flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[13px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
       >
         <Icon name="copy" size={17} /> 複製景點
       </button>
-
-      <div className="mb-[10px]">
-        <button
-          type="button"
-          onClick={handleNavigate}
-          className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
-          style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
-        >
-          {/* 只開地點、不帶路線，所以不叫「導航」（使用者 2026-12-16 選定） */}
-          <Icon name="pin" size={17} /> 在 Google 地圖開啟
-        </button>
-      </div>
 
       {/* 訂票・活動 deep link（功能 13）：以地點名搜尋，跳轉外部平台（無下單 API） */}
       <div className="mb-[14px]">
@@ -440,14 +346,14 @@ export default function PlaceDetail({
           <button
             type="button"
             onClick={() => openExternal(kkdaySearchUrl(displayName(item)))}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
           >
             <Icon name="ticket" size={16} /> KKday
           </button>
           <button
             type="button"
             onClick={() => openExternal(klookSearchUrl(displayName(item)))}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
           >
             <Icon name="ticket" size={16} /> Klook
           </button>

@@ -46,7 +46,7 @@ export default function FlightSchedule({
         <div className="flex flex-col items-center justify-center px-1">
           <Icon name="plane" size={18} className="text-primary" />
           {durationMin != null && (
-            <span className="num mt-1 whitespace-nowrap text-[11px] font-bold text-ink-3">
+            <span className="num mt-1 whitespace-nowrap text-xs font-bold text-ink-3">
               {formatDurationZh(durationMin)}
             </span>
           )}
@@ -61,7 +61,7 @@ export default function FlightSchedule({
       </div>
 
       {diff && (
-        <div className="mt-2 text-center text-[12px] font-semibold text-ink-3">
+        <div className="mt-2 text-center text-xs font-semibold text-ink-3">
           兩地時差 <span className="num">{diff}</span>
         </div>
       )}
@@ -84,10 +84,10 @@ function FlightEnd({
 }) {
   return (
     <div className={`min-w-0 flex-1 ${align === 'right' ? 'text-right' : 'text-left'}`}>
-      <div className="truncate text-[14px] font-extrabold leading-tight">{airport}</div>
-      {terminal && <div className="truncate text-[11.5px] font-semibold text-ink-3">{terminal}</div>}
-      <div className="num mt-[3px] text-[15px] font-bold text-primary-deep">{local}</div>
-      {tz && <div className="num text-[11px] font-semibold text-ink-3">{tzOffsetLabel(tz, undefined)}</div>}
+      <div className="truncate text-base font-extrabold leading-tight">{airport}</div>
+      {terminal && <div className="truncate text-xs font-semibold text-ink-3">{terminal}</div>}
+      <div className="num mt-[3px] text-base font-bold text-primary-deep">{local}</div>
+      {tz && <div className="num text-xs font-semibold text-ink-3">{tzOffsetLabel(tz, undefined)}</div>}
     </div>
   )
 }

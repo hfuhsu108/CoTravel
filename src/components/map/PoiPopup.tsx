@@ -2,14 +2,15 @@ import { useState } from 'react'
 import type { PoiDetails } from '../../lib/places'
 import { errMessage } from '../../lib/errMessage'
 import Icon from '../Icon'
-import SavedStatusLine from './SavedStatusLine'
+import SavedStatusLine, { type SavedInfo } from './SavedStatusLine'
+import { CategoryPlaceholder } from './CategoryBadge'
 
 interface PoiPopupProps {
   poi: PoiDetails
   dayLabel: string // 「加入行程」會排進的當天標籤，如「Day 2」
   onClose: () => void
   onAdd: (kind: 'point' | 'bookmark') => Promise<void>
-  saved?: { text: string; onView: () => void } | null // 已收藏／已排入哪幾天
+  saved?: SavedInfo | null // 已收藏／已排入哪幾天
 }
 
 // 點 Google 地標（POI）浮出的資訊卡（功能 4）：縮圖＋名稱＋地址/評分＋加入行程/書籤。
@@ -31,30 +32,34 @@ export default function PoiPopup({ poi, dayLabel, onClose, onAdd, saved }: PoiPo
 
   return (
     <div
-      className="pointer-events-auto absolute inset-x-4 z-[55] animate-fadeup"
-      style={{ top: 'calc(env(safe-area-inset-top) + 120px)' }}
+      data-map-card
+      className="map-card pointer-events-auto absolute inset-x-4 z-[55] max-w-[400px] animate-fadeup"
     >
       <div className="overflow-hidden rounded-lg bg-surface shadow-3">
         <div className="flex">
           {poi.photo_url ? (
             <img src={poi.photo_url} alt={poi.name} className="h-[88px] w-24 flex-none object-cover" />
           ) : (
-            <div className="ph ph-cool w-24 flex-none" />
+            <CategoryPlaceholder
+              item={{ type: 'point', place_category: poi.place_category }}
+              className="min-h-[88px] w-24 flex-none self-stretch"
+              iconSize={26}
+            />
           )}
           <div className="min-w-0 flex-1 p-[11px]">
             <div className="flex items-start justify-between gap-2">
-              <div className="truncate text-[15px] font-extrabold">{poi.name}</div>
+              <div className="truncate text-base font-extrabold">{poi.name}</div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="關閉"
-                className="flex h-6 w-6 flex-none items-center justify-center text-ink-3"
+                className="-m-2 flex h-10 w-10 flex-none items-center justify-center text-ink-3"
               >
                 <Icon name="x" size={16} />
               </button>
             </div>
 
-            <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-3">
+            <div className="mt-[3px] flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
               {poi.rating != null && (
                 <span className="inline-flex items-center gap-[3px] font-bold text-ink-2">
                   <Icon name="star" size={12} fill className="text-warn" />
@@ -73,21 +78,32 @@ export default function PoiPopup({ poi, dayLabel, onClose, onAdd, saved }: PoiPo
                 type="button"
                 disabled={busy !== null}
                 onClick={() => handleAdd('point')}
-                className="flex items-center gap-1 rounded-[12px] bg-primary px-3 py-[7px] text-[13px] font-bold text-white active:scale-95 disabled:opacity-60"
+                className="flex min-h-[40px] items-center gap-1 rounded-md bg-primary px-3 text-sm font-bold text-white active:scale-95 disabled:bg-off disabled:text-off-ink disabled:shadow-none"
               >
                 <Icon name="plus" size={14} /> {busy === 'point' ? '加入中…' : `加入 ${dayLabel}`}
               </button>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => handleAdd('bookmark')}
-                className="flex items-center gap-1 rounded-[12px] bg-pink-soft px-3 py-[7px] text-[13px] font-bold text-pink-deep active:scale-95 disabled:opacity-60"
-              >
-                <Icon name="bookmark" size={14} /> {busy === 'bookmark' ? '加入中…' : '加入書籤'}
-              </button>
+              {saved?.onManageTags ? (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={saved.onManageTags}
+                  className="flex min-h-[40px] items-center gap-1 rounded-md bg-pink-soft px-3 text-sm font-bold text-pink-deep active:scale-95 disabled:bg-off disabled:text-off-ink disabled:shadow-none"
+                >
+                  <Icon name="tag" size={14} /> 管理標籤
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => handleAdd('bookmark')}
+                  className="flex min-h-[40px] items-center gap-1 rounded-md bg-pink-soft px-3 text-sm font-bold text-pink-deep active:scale-95 disabled:bg-off disabled:text-off-ink disabled:shadow-none"
+                >
+                  <Icon name="bookmark" size={14} /> {busy === 'bookmark' ? '加入中…' : '加入書籤'}
+                </button>
+              )}
             </div>
 
-            {error && <p className="mt-[8px] text-[12px] text-danger-ink">{error}</p>}
+            {error && <p className="mt-[8px] text-xs text-danger-ink">{error}</p>}
           </div>
         </div>
       </div>

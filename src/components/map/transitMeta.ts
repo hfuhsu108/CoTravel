@@ -1,5 +1,7 @@
 import type { IconName } from '../Icon'
 import type { Transport, TransitStep, TransportMode } from '../../lib/types'
+import { parseHHMM } from '../../lib/schedule'
+import { spanMinutes } from '../../lib/time'
 
 // 搭乘步驟的車種圖示。vehicle 存的是 Google 在地化名稱（公車／バス／Bus…），只能比對關鍵字；
 // 認不出的維持列車（大眾運輸的通用圖示）。
@@ -75,6 +77,19 @@ export function modeIcon(mode: TransportMode): IconName {
     case 'flight':
       return 'plane'
   }
+}
+
+// 從這站搭飛機離開時的起飛時刻（當天分鐘數）；不是航班或沒填時刻回 null
+export function flightDepartMin(t: Transport | null): number | null {
+  return t?.mode === 'flight' ? parseHHMM(t.depart_local?.slice(11, 16)) : null
+}
+
+// 車程分鐘；航班沒存時數時用兩地時刻與時區推算（與機票卡同一套）
+export function transportMinutes(t: Transport): number | null {
+  if (t.duration_min != null) return t.duration_min
+  return t.depart_local && t.depart_tz && t.arrive_local && t.arrive_tz
+    ? spanMinutes(t.depart_local, t.depart_tz, t.arrive_local, t.arrive_tz)
+    : null
 }
 
 // 交通列顯示標籤：航班用編號、自定義用 custom_label、大眾運輸有步驟時顯示路線（公車號），否則模式中文

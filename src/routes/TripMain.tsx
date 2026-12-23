@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react'
 import { NavLink, Outlet, useLocation, useParams } from 'react-router-dom'
 import Icon, { type IconName } from '../components/Icon'
 import ActivityBanner from '../components/ActivityBanner'
@@ -6,10 +6,12 @@ import ClaimPersonSheet from '../components/ClaimPersonSheet'
 import { useAuth } from '../lib/auth'
 import { TripRealtimeProvider } from '../lib/tripRealtime'
 import { TabActiveContext } from '../lib/tabActive'
-import MapTab from './tabs/MapTab'
-import DocsTab from './tabs/DocsTab'
-import ChecklistsTab from './tabs/ChecklistsTab'
-import SettingsTab from './tabs/SettingsTab'
+
+// 四個分頁各自下載：先看到的那頁不必等其他三頁的程式
+const MapTab = lazy(() => import('./tabs/MapTab'))
+const DocsTab = lazy(() => import('./tabs/DocsTab'))
+const ChecklistsTab = lazy(() => import('./tabs/ChecklistsTab'))
+const SettingsTab = lazy(() => import('./tabs/SettingsTab'))
 
 type TabKey = 'map' | 'docs' | 'lists' | 'settings'
 const VIEWS: Record<TabKey, ComponentType> = {
@@ -50,7 +52,11 @@ function KeepAliveTabs() {
         return (
           <div key={k} className={`absolute inset-0 ${on ? '' : 'pointer-events-none invisible'}`}>
             <TabActiveContext.Provider value={on}>
-              <View />
+              <Suspense
+                fallback={<div className="flex h-full items-center justify-center text-ink-3">載入中…</div>}
+              >
+                <View />
+              </Suspense>
             </TabActiveContext.Provider>
           </div>
         )
@@ -78,16 +84,16 @@ export default function TripMain() {
     // key＝tripId：從頂列「切換旅程」換到別趟時整個旅程畫面重建，各分頁不殘留上一趟的狀態
     <TripRealtimeProvider key={tripId} tripId={tripId} meId={user?.id ?? offlineUser?.id ?? ''}>
       {/* 窄螢幕：上內容 + 下分頁列（col-reverse 讓 DOM 先放 nav 仍顯示在下）。
-          寬螢幕：左側直立 nav rail + 右側內容（row）。 */}
-      <div className="flex h-full flex-col-reverse lg:flex-row">
+          寬螢幕與手機橫放：左側直立 nav rail + 右側內容（row）。 */}
+      <div className="flex h-full flex-col-reverse lg:flex-row land:flex-row land:pl-[env(safe-area-inset-left)] land:pr-[env(safe-area-inset-right)]">
         {/* 分頁導覽：窄=底部列、寬=左側 rail（z 低於地圖浮層/側欄/詳情） */}
-        <nav className="z-10 flex flex-none border-line bg-surface border-t px-[10px] pb-7 pt-[9px] lg:w-[80px] lg:flex-col lg:gap-1 lg:border-r lg:border-t-0 lg:px-2 lg:pb-4 lg:pt-5">
+        <nav className="z-10 flex flex-none border-line bg-surface border-t px-[10px] pb-[env(safe-area-inset-bottom)] lg:w-[80px] lg:flex-col lg:gap-1 lg:border-r lg:border-t-0 lg:px-2 lg:pb-4 lg:pt-5 land:w-16 land:flex-col land:gap-0 land:border-r land:border-t-0 land:px-1 land:py-0">
           {tabs.map((tab) => (
             <NavLink
               key={tab.to}
               to={tab.to}
               className={({ isActive }) =>
-                `flex flex-1 flex-col items-center gap-1 rounded-[14px] py-[6px] text-[12px] font-bold lg:flex-none ${
+                `flex h-[60px] flex-1 flex-col items-center justify-center gap-[2px] rounded-md text-xs font-bold leading-[1.3] lg:h-auto lg:flex-none lg:gap-1 lg:py-[6px] lg:leading-normal land:h-auto land:flex-1 land:py-0 ${
                   isActive ? 'text-primary-deep' : 'text-ink-3'
                 }`
               }
@@ -95,7 +101,7 @@ export default function TripMain() {
               {({ isActive }) => (
                 <>
                   <span
-                    className={`flex h-[30px] w-[46px] items-center justify-center rounded-[11px] transition-colors ${
+                    className={`flex h-[28px] w-[46px] items-center justify-center rounded-md transition-colors ${
                       isActive ? 'bg-primary-soft' : ''
                     }`}
                   >

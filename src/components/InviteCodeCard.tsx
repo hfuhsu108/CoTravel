@@ -20,7 +20,7 @@ export default function InviteCodeCard({ code }: { code: string | null }) {
   }
 
   if (!code) {
-    return <p className="py-3 text-center text-[13px] text-ink-3">這趟旅程沒有邀請碼。</p>
+    return <p className="py-3 text-center text-sm text-ink-3">這趟旅程沒有邀請碼。</p>
   }
 
   return (
@@ -29,7 +29,7 @@ export default function InviteCodeCard({ code }: { code: string | null }) {
         {Array.from(code).map((c, i) => (
           <div
             key={i}
-            className="num flex h-[52px] w-[42px] items-center justify-center rounded-[13px] bg-primary-soft text-2xl font-extrabold text-primary-deep"
+            className="num flex h-[52px] w-[42px] items-center justify-center rounded-md bg-primary-soft text-2xl font-extrabold text-primary-deep"
           >
             {c}
           </div>
@@ -38,12 +38,12 @@ export default function InviteCodeCard({ code }: { code: string | null }) {
       <button
         type="button"
         onClick={copy}
-        className="inline-flex items-center gap-[7px] rounded-full bg-line px-4 py-2 text-[13px] font-bold text-ink-2 active:scale-95"
+        className="inline-flex items-center gap-[7px] rounded-md bg-primary-soft px-4 py-2 text-sm font-bold text-primary-deep active:scale-95"
       >
         <Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? '已複製' : '複製邀請碼'}
       </button>
       {copyFailed && (
-        <p role="status" className="text-center text-[12.5px] font-semibold text-danger-ink">
+        <p role="status" className="text-center text-sm font-semibold text-danger-ink">
           複製失敗，請手動輸入這 6 碼
         </p>
       )}

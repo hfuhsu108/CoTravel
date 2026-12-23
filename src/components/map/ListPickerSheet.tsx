@@ -8,6 +8,7 @@ import { normalizeTag, tagLabel } from '../../lib/bookmarkLists'
 interface ListPickerSheetProps {
   placeName: string
   knownLists: string[] // 全趟用過的清單，供快速選用
+  stacked?: boolean // 從搜尋頁開啟：疊在搜尋上，選完回到搜尋結果繼續加
   onClose: () => void
   onConfirm: (lists: string[]) => Promise<void> // 成功由父層關閉；失敗於此頁顯示
 }
@@ -16,6 +17,7 @@ interface ListPickerSheetProps {
 export default function ListPickerSheet({
   placeName,
   knownLists,
+  stacked = false,
   onClose,
   onConfirm,
 }: ListPickerSheetProps) {
@@ -69,18 +71,18 @@ export default function ListPickerSheet({
   }
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={onClose} stacked={stacked}>
       <div className="flex min-h-0 flex-col px-[22px] pb-[30px] pt-2">
         <div className="mb-1 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-xl font-bold">加入書籤</h2>
-            <p className="mt-[2px] truncate text-[13px] text-ink-3">{placeName}</p>
+            <p className="mt-[2px] truncate text-sm text-ink-3">{placeName}</p>
           </div>
           <SheetCloseButton onClick={onClose} />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto py-2">
-          <p className="mb-2 text-[12.5px] text-ink-3">
+          <p className="mb-2 text-sm text-ink-3">
             {lists.length > 0 ? '可選 #標籤，也可以都不選。' : '還沒有標籤，可在下方新增，或直接加入書籤。'}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -92,8 +94,8 @@ export default function ListPickerSheet({
                   type="button"
                   disabled={busy}
                   onClick={() => toggle(t)}
-                  className={`inline-flex items-center gap-[6px] rounded-full px-[14px] py-[8px] text-[13.5px] font-bold transition disabled:opacity-60 ${
-                    on ? 'bg-primary text-white' : 'border border-line bg-surface-2 text-ink-2'
+                  className={`inline-flex items-center gap-[6px] rounded-sm px-[14px] py-[8px] text-sm font-bold transition disabled:opacity-60 ${
+                    on ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'border border-line bg-surface-2 text-ink-2'
                   }`}
                 >
                   {on && <Icon name="check" size={14} />}
@@ -117,13 +119,13 @@ export default function ListPickerSheet({
                 }
               }}
               placeholder="新增標籤，例如 #美食、#夜景"
-              className="min-w-0 flex-1 rounded-[12px] border border-line-strong bg-surface-2 px-[14px] py-[10px] text-[14px] text-ink outline-none focus:border-primary focus:bg-white"
+              className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface-2 px-[14px] py-[10px] text-base text-ink outline-none focus:border-primary focus:bg-white"
             />
             <button
               type="button"
               disabled={busy || !draft.trim()}
               onClick={addNew}
-              className="flex-none rounded-[12px] bg-primary-soft px-4 py-[10px] text-[13.5px] font-bold text-primary-deep active:scale-95 disabled:opacity-50"
+              className="flex-none rounded-md bg-primary-soft px-4 py-[10px] text-sm font-bold text-primary-deep active:scale-95 disabled:bg-off disabled:text-off-ink disabled:shadow-none"
             >
               新增
             </button>
@@ -131,7 +133,7 @@ export default function ListPickerSheet({
         </div>
 
         {error && (
-          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {error}
           </div>
         )}

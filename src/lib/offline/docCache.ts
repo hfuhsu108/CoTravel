@@ -56,3 +56,14 @@ export async function listCachedPaths(): Promise<string[]> {
   const keys = await tx<IDBValidKey[]>('readonly', (s) => s.getAllKeys())
   return keys.map((k) => String(k))
 }
+
+// 已不是這趟成員：清掉這趟下載過的檔案（storage_path 以 tripId/ 開頭）
+export async function removeCachedOfTrip(tripId: string): Promise<void> {
+  const paths = (await listCachedPaths()).filter((p) => p.startsWith(`${tripId}/`))
+  await Promise.all(paths.map(removeCached))
+}
+
+// 登出或換帳號時整批清掉下載過的文件
+export function clearCachedDocs(): Promise<void> {
+  return tx('readwrite', (s) => s.clear()).then(() => undefined)
+}

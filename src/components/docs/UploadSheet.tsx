@@ -108,7 +108,7 @@ export default function UploadSheet({
         </div>
 
         {/* 模式切換：上傳檔案 / 寫備忘錄 */}
-        <div className="mb-4 flex gap-2 rounded-[14px] bg-surface-2 p-1">
+        <div className="mb-4 flex gap-2 rounded-md bg-surface-2 p-1">
           <ModeTab active={mode === 'file'} icon="upload" label="上傳檔案" onClick={() => setMode('file')} />
           <ModeTab active={mode === 'note'} icon="note" label="寫備忘錄" onClick={() => setMode('note')} />
         </div>
@@ -134,12 +134,12 @@ export default function UploadSheet({
                 className="mb-4 flex h-[120px] w-full flex-col items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed border-line-strong bg-surface-2 px-4 text-center text-ink-3 active:scale-[0.99]"
               >
                 <Icon name={file ? 'check' : 'upload'} size={28} />
-                <span className="break-all text-[13px] font-semibold">
+                <span className="break-all text-sm font-semibold">
                   {file ? file.name : '拖曳檔案或點擊選取（PDF / 圖片）'}
                 </span>
               </button>
               {skipped > 0 && file && (
-                <p role="status" className="-mt-2 mb-4 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+                <p role="status" className="-mt-2 mb-4 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
                   一次只能上傳一份：已選「{file.name}」，另外 {skipped} 份沒有加入，上傳完再新增。
                 </p>
               )}
@@ -160,7 +160,7 @@ export default function UploadSheet({
                   onChange={(e) => setNoteContent(e.target.value)}
                   placeholder={'# 退稅流程\n- 機場 3 樓 G 櫃台\n- **護照**＋登機證\n- [官方說明](https://...)'}
                   rows={9}
-                  className="w-full resize-none rounded-lg border border-line bg-surface-2 px-[14px] py-[12px] font-mono text-[14px] leading-[1.6] text-ink outline-none focus:border-primary focus:bg-white"
+                  className="w-full resize-none rounded-lg border border-line bg-surface-2 px-[14px] py-[12px] font-mono text-base leading-[1.6] text-ink outline-none focus:border-primary focus:bg-white"
                 />
               </Field>
             </>
@@ -176,8 +176,8 @@ export default function UploadSheet({
                     type="button"
                     onClick={() => setCategory(t.k)}
                     aria-pressed={on}
-                    className={`inline-flex items-center gap-[6px] rounded-full px-[14px] py-[9px] text-[13px] font-bold transition ${
-                      on ? 'bg-primary text-white' : 'bg-line text-ink-2'
+                    className={`inline-flex items-center gap-[6px] rounded-sm px-[14px] py-[9px] text-sm font-bold transition ${
+                      on ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-line text-ink-2'
                     }`}
                   >
                     <Icon name={t.ico} size={14} /> {t.label}
@@ -194,7 +194,7 @@ export default function UploadSheet({
               className="mb-1 flex w-full items-center gap-[10px] py-1 text-left"
             >
               <span
-                className="flex h-6 w-6 flex-none items-center justify-center rounded-[8px] border-2 transition-colors"
+                className="flex h-6 w-6 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
                 style={{
                   background: downloadOffline ? 'var(--primary)' : 'var(--surface)',
                   borderColor: downloadOffline ? 'var(--primary)' : 'var(--line-strong)',
@@ -203,13 +203,13 @@ export default function UploadSheet({
               >
                 {downloadOffline && <Icon name="check" size={15} />}
               </span>
-              <span className="text-[14px] font-semibold">下載供離線使用</span>
+              <span className="text-base font-semibold">下載供離線使用</span>
             </button>
           )}
         </div>
 
         {error && (
-          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {error}
           </div>
         )}
@@ -245,7 +245,7 @@ function ModeTab({
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-1 items-center justify-center gap-[7px] rounded-[11px] py-[10px] text-[14px] font-bold transition ${
+      className={`flex flex-1 items-center justify-center gap-[7px] rounded-md py-[10px] text-base font-bold transition ${
         active ? 'bg-surface text-primary-deep shadow-1' : 'text-ink-3'
       }`}
     >

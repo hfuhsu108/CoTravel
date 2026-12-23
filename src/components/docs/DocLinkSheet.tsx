@@ -148,18 +148,18 @@ export default function DocLinkSheet({
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {error}
           </div>
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {loading ? (
-            <div className="py-10 text-center text-[13px] text-ink-3">載入中…</div>
+            <div className="py-10 text-center text-sm text-ink-3">載入中…</div>
           ) : docs.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-8 text-center">
               <Icon name="doc" size={28} className="text-ink-4" />
-              <p className="text-[14px] text-ink-3">還沒有文件，可直接用下方按鈕上傳。</p>
+              <p className="text-base text-ink-3">還沒有文件，可直接用下方按鈕上傳。</p>
             </div>
           ) : (
             <div className="flex flex-col gap-[9px]">
@@ -175,18 +175,18 @@ export default function DocLinkSheet({
                     aria-checked={on}
                     className="flex items-center gap-[11px] rounded-lg bg-surface p-[10px] text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
                   >
-                    <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-primary-soft text-primary-deep">
+                    <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                       <Icon name={d.kind === 'note' ? 'note' : categoryIcon(d.category)} size={18} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[14px] font-bold">{d.file_name}</div>
-                      <div className="text-[12px] font-semibold text-ink-3">
+                      <div className="truncate text-base font-bold">{d.file_name}</div>
+                      <div className="text-xs font-semibold text-ink-3">
                         {categoryLabel(d.category)}
                         {d.kind === 'note' ? ' · 備忘錄' : ''}
                       </div>
                     </div>
                     <span
-                      className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[9px] border-2 transition-colors"
+                      className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
                       style={{
                         background: on ? 'var(--primary)' : 'var(--surface)',
                         borderColor: on ? 'var(--primary)' : 'var(--line-strong)',
@@ -206,7 +206,7 @@ export default function DocLinkSheet({
           <button
             type="button"
             onClick={() => void linkNew(pendingLink)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[11px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-primary-soft py-[11px] text-base font-bold text-primary-deep active:scale-[0.98]"
           >
             <Icon name="refresh" size={15} /> 重試連結「{pendingLink.file_name}」
           </button>
@@ -217,7 +217,7 @@ export default function DocLinkSheet({
         <button
           type="button"
           onClick={() => setUploadOpen(true)}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-line bg-surface py-[13px] text-[14px] font-bold text-ink shadow-1 active:scale-[0.98]"
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-line bg-surface py-[13px] text-base font-bold text-ink shadow-1 active:scale-[0.98]"
         >
           <Icon name="upload" size={16} />
           <span className="truncate">上傳並連結到{targetName ? `「${targetName}」` : '這裡'}</span>

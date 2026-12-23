@@ -21,6 +21,7 @@ export default function SortableCard({
       {...attributes}
       {...listeners}
       aria-label={label}
+      data-item={id}
       // useSortable 讓外殼可聚焦，但沒有鍵盤操作：Enter／空白鍵直接呼叫開啟。
       // 不再點「第一個子元素」：區域卡的點擊處理在更下一層，原本按了沒反應。
       onKeyDown={(e) => {

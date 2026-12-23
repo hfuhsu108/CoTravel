@@ -4,7 +4,7 @@
 import { supabase } from './supabase'
 import { addItem, eachDate, headOrderIndex, listDays, nextOrderIndex } from './itinerary'
 import { tzForCoords } from './time'
-import type { Lodging } from './types'
+import type { Item, Lodging } from './types'
 
 export async function listLodgings(tripId: string): Promise<Lodging[]> {
   const { data, error } = await supabase
@@ -59,6 +59,34 @@ async function generateLodgingItems(lodging: Lodging): Promise<void> {
       await addItem({ ...common, order_index: await headOrderIndex(dayId) })
     }
   }
+}
+
+// 行程上的自動項目是否已和這筆住宿一致（天數、頭尾、地點）。
+// 看實際項目而不是看表單改了什麼：旅程改期後重存同一筆住宿，或上次重建到一半失敗，都要能補正。
+async function lodgingItemsInPlace(lodging: Lodging): Promise<boolean> {
+  const dayByDate = new Map((await listDays(lodging.trip_id)).map((d) => [d.date, d.id]))
+  const expected = eachDate(lodging.check_in, lodging.check_out).flatMap((date) => {
+    const dayId = dayByDate.get(date)
+    if (!dayId) return []
+    return [...(date < lodging.check_out ? [dayId] : []), ...(date > lodging.check_in ? [dayId] : [])]
+  })
+  const { data, error } = await supabase
+    .from('items')
+    .select('day_id, name, lat, lng, google_place_id')
+    .eq('lodging_id', lodging.id)
+    .eq('lodging_auto', true)
+  if (error) throw error
+  const items = (data ?? []) as Pick<Item, 'day_id' | 'name' | 'lat' | 'lng' | 'google_place_id'>[]
+  return (
+    items.map((i) => i.day_id).sort().join() === expected.sort().join() &&
+    items.every(
+      (i) =>
+        i.name === lodging.name &&
+        i.lat === lodging.lat &&
+        i.lng === lodging.lng &&
+        i.google_place_id === lodging.google_place_id,
+    )
+  )
 }
 
 export async function createLodging(input: CreateLodgingInput): Promise<Lodging> {
@@ -118,15 +146,8 @@ export async function updateLodging(id: string, patch: UpdateLodgingInput): Prom
   if (error) throw error
   const lodging = data as Lodging
 
-  // 只有影響「住宿期間/地點」的變更才重產生行程項目，避免改備註/訂房單時誤刪重建
-  const needRegen =
-    patch.check_in !== undefined ||
-    patch.check_out !== undefined ||
-    patch.name !== undefined ||
-    patch.lat !== undefined ||
-    patch.lng !== undefined ||
-    patch.google_place_id !== undefined
-  if (needRegen) {
+  // 行程上的住宿項目已經正確就不重建：只改備註也重建的話，項目上填的時間與提醒會跟著被刪掉
+  if (!(await lodgingItemsInPlace(lodging))) {
     // 只刪自動產生的頭/尾項目，保留手動複製本（lodging_auto=false，如「先到飯店放行李」那筆）
     const { error: delErr } = await supabase
       .from('items')

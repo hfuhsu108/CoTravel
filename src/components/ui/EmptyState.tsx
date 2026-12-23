@@ -20,8 +20,8 @@ export default function EmptyState({
       <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary-soft text-primary-deep">
         <Icon name={icon} size={34} />
       </div>
-      <h3 className="mt-2 text-[17px] font-bold">{title}</h3>
-      {hint && <p className="max-w-[260px] text-[14px] leading-[1.5] text-ink-3">{hint}</p>}
+      <h3 className="mt-2 text-lg font-bold">{title}</h3>
+      {hint && <p className="max-w-[260px] text-base leading-[1.5] text-ink-3">{hint}</p>}
       {action && (
         <button
           type="button"

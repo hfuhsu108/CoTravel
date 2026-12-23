@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
+import { clearTripSnapshots } from './offline/clearDeviceData'
 import { storage } from './storage'
 import type { Profile, Trip, TripMember, TripPerson, TripWithMembers } from './types'
 import { listTripPeople } from './people'
@@ -95,6 +96,17 @@ export async function getTripWithMembers(tripId: string): Promise<TripWithMember
 }
 
 // 建立旅程（走 RPC：原子產生邀請碼 + 加自己為 owner）
+export class TripGoneError extends Error {}
+
+// 開啟旅程用：讀不到＝確定不是成員（或旅程已刪），把這台裝置上的離線副本一併清掉。
+// 網路失敗會在 getTripWithMembers 就 throw，不會走到這裡。
+export async function requireTrip(tripId: string): Promise<TripWithMembers> {
+  const trip = await getTripWithMembers(tripId)
+  if (trip) return trip
+  await clearTripSnapshots(tripId)
+  throw new TripGoneError('找不到這趟旅程，或你不是成員')
+}
+
 export async function createTrip(input: {
   name: string
   destination?: string | null
@@ -141,6 +153,7 @@ export async function deleteTrip(id: string): Promise<void> {
   })
   const { error } = await supabase.from('trips').delete().eq('id', id)
   if (error) throw error
+  void clearTripSnapshots(id)
 }
 
 // 退出旅程（非建立者）：刪除自己的成員列。RLS「leave own membership」只允許刪 user_id=auth.uid()，
@@ -152,6 +165,7 @@ export async function leaveTrip(tripId: string, userId: string): Promise<void> {
     .eq('trip_id', tripId)
     .eq('user_id', userId)
   if (error) throw error
+  void clearTripSnapshots(tripId)
 }
 
 // 用邀請碼加入旅程（走 RPC：驗證碼、防重複、限兩人）。RPC 的 raise exception 訊息會帶在 error.message。

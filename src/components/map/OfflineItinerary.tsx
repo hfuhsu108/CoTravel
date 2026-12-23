@@ -1,13 +1,15 @@
-import { Fragment, useMemo } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef } from 'react'
 import DayTabs from './DayTabs'
 import TripHeader from '../TripHeader'
 import type { AreaCandidate, Day, Item, Transport, TripWithMembers } from '../../lib/types'
 import { computeDaySchedule } from '../../lib/schedule'
 import { tzForCoords } from '../../lib/time'
 import Icon from '../Icon'
+import { formatSyncTime } from '../../lib/date'
 import PlaceCard from './cards/PlaceCard'
 import AreaCard from './cards/AreaCard'
 import TransitRow from './TransitRow'
+import { flightDepartMin } from './transitMeta'
 
 interface OfflineItineraryProps {
   trip: TripWithMembers | null
@@ -18,6 +20,9 @@ interface OfflineItineraryProps {
   // 選取日由 MapTab 持有，線上/離線共用同一份，切換連線狀態不重選
   currentDayId: string | null
   onSelectDay: (dayId: string) => void
+  // 瀏覽器說在線、但讀不到資料時改用的快照時間；null＝真的離線
+  snapshotAt: string | null
+  onRetry?: () => void
 }
 
 // 唯讀，互動回呼全給 no-op（離線不寫資料、不開即時地圖/路線）
@@ -34,6 +39,8 @@ export default function OfflineItinerary({
   transports,
   currentDayId,
   onSelectDay,
+  snapshotAt,
+  onRetry,
 }: OfflineItineraryProps) {
   const candidatesByItem = useMemo(() => {
     const m = new Map<string, AreaCandidate[]>()
@@ -52,6 +59,11 @@ export default function OfflineItinerary({
   }, [transports])
 
   const currentDay = days.find((d) => d.id === currentDayId) ?? null
+  // 換天從第一站看起（同 DaySidebar）
+  const listRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [currentDayId])
   const dayItems = useMemo(
     () =>
       items
@@ -81,12 +93,12 @@ export default function OfflineItinerary({
         <TripHeader variant="page" />
       </div>
       <div className="flex flex-none items-center justify-between px-4 pb-2">
-        <h1 className="truncate text-[26px] font-bold tracking-[-0.02em]">行程</h1>
+        <h1 className="truncate text-2xl font-bold tracking-[-0.02em]">行程</h1>
         <span
-          className="ml-2 inline-flex flex-none items-center gap-[6px] rounded-[13px] border px-3 py-2 text-[12.5px] font-bold"
+          className="ml-2 inline-flex flex-none items-center gap-[6px] rounded-md border px-3 py-2 text-sm font-bold"
           style={{ color: 'var(--warn-ink)', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }}
         >
-          <Icon name="cloudoff" size={16} /> 離線中
+          <Icon name="cloudoff" size={16} /> {onRetry ? '連不上' : '離線中'}
         </span>
       </div>
 
@@ -98,14 +110,28 @@ export default function OfflineItinerary({
           </div>
 
           <div className="flex-none px-4 pb-[10px]">
-            <span className="inline-flex items-center gap-[6px] rounded-full bg-warn-soft px-[11px] py-[5px] text-[12.5px] font-bold text-warn-ink">
-              <Icon name="cloudoff" size={13} /> 離線模式：以下為已快取行程（唯讀），地圖需網路
-            </span>
+            {onRetry ? (
+              <div
+                role="status"
+                className="flex items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-bold text-warn-ink"
+              >
+                <span className="min-w-0 flex-1 leading-[1.5]">
+                  網路連不上，先顯示{snapshotAt ? ` ${formatSyncTime(snapshotAt)} ` : '上次'}存下的行程（只能看）。連上後會自動更新
+                </span>
+                <button type="button" onClick={onRetry} className="min-h-[36px] flex-none underline underline-offset-2">
+                  重試
+                </button>
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-[6px] rounded-sm bg-warn-soft px-[11px] py-[5px] text-sm font-bold text-warn-ink">
+                <Icon name="cloudoff" size={13} /> 離線模式：以下為已快取行程（唯讀），地圖需網路
+              </span>
+            )}
           </div>
         </>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-width:none]">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-width:none]">
         {!hasCache ? (
           <div className="flex flex-col items-center gap-2 px-6 pt-16 text-center">
             <div className="ph mb-1 flex h-[110px] w-[150px] items-center justify-center rounded-xl">
@@ -152,6 +178,7 @@ export default function OfflineItinerary({
                       n={numberOf.get(it.id) ?? 0}
                       selected={false}
                       eff={daySchedule.get(it.id)}
+                      flightDepart={flightDepartMin(transport)}
                     />
                   )}
                   {showTransit && (

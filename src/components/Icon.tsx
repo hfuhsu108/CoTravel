@@ -55,6 +55,7 @@ import {
   faCircleInfo,
   faEye,
   faCircleMinus,
+  faMinus,
   faPlaneDeparture,
   faHotel,
   faWineGlass,
@@ -189,6 +190,7 @@ const ICONS = {
   // 文件匣離線：預覽用眼睛、移除本機下載用減號；斜線雲只留給「真的離線了」（使用者 2026-12-16 選定）
   eye: { solid: faEye },
   minusCircle: { solid: faCircleMinus },
+  minus: { solid: faMinus },
   // 提醒功能用
   planeDep: { solid: faPlaneDeparture },
   hotel: { solid: faHotel },

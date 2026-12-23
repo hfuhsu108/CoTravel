@@ -25,6 +25,15 @@ export function getDraft(key: string): string | null {
   }
 }
 
+// 還沒存成功的欄位數（登出前提醒用）；:base 是比對用的原值，不另算一項
+export function countDrafts(): number {
+  try {
+    return Object.keys(localStorage).filter((k) => k.startsWith(PREFIX) && !k.endsWith(':base')).length
+  } catch {
+    return 0
+  }
+}
+
 export function setDraft(key: string, value: string) {
   try {
     localStorage.setItem(PREFIX + key, value)

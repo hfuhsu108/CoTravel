@@ -28,7 +28,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
       {tags.map((t) => (
         <span
           key={t}
-          className="inline-flex items-center gap-1 rounded-full bg-line px-[10px] py-[4px] text-[12.5px] font-bold text-ink-2"
+          className="inline-flex items-center gap-1 rounded-sm bg-line px-[10px] py-[4px] text-sm font-bold text-ink-2"
         >
           {tagLabel(t)}
           <button
@@ -57,7 +57,7 @@ export default function TagEditor({ tags, busy = false, onChange }: TagEditorPro
         }}
         onBlur={addTag}
         placeholder="加入 #標籤…"
-        className="min-w-[88px] flex-1 rounded-full border border-line-strong bg-surface-2 px-[12px] py-[5px] text-[12.5px] text-ink outline-none focus:border-primary focus:bg-white"
+        className="min-w-[88px] flex-1 rounded-md border border-line-strong bg-surface-2 px-[12px] py-[5px] text-sm text-ink outline-none focus:border-primary focus:bg-white"
       />
     </div>
   )

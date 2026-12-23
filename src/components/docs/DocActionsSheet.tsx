@@ -111,20 +111,20 @@ export default function DocActionsSheet({
           <h2 className="min-w-0 break-words text-lg font-bold">{doc.file_name}</h2>
           <SheetCloseButton onClick={onClose} />
         </div>
-        <div className="mb-4 text-[13px] font-semibold text-ink-3">
+        <div className="mb-4 text-sm font-semibold text-ink-3">
           {categoryLabel(doc.category)}
           {linkedCount > 0 ? ` · 已連結 ${linkedCount} 處` : ''}
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             {error}
           </div>
         )}
         {!canWrite && (
           <div
             role="status"
-            className="mb-3 flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink"
+            className="mb-3 flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink"
           >
             <Icon name="cloudoff" size={14} className="mt-[3px] flex-none" />
             已離線：改名、換分類、下載與刪除要連上網路才能做。{canView ? '已下載的檔案仍可檢視。' : ''}
@@ -139,12 +139,12 @@ export default function DocActionsSheet({
             onClick={handleView}
             className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-50 disabled:active:scale-100"
           >
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
               <Icon name="doc" size={20} />
             </span>
             <div className="min-w-0">
-              <div className="text-[15px] font-bold">檢視文件</div>
-              <div className="text-[12.5px] text-ink-3">
+              <div className="text-base font-bold">檢視文件</div>
+              <div className="text-sm text-ink-3">
                 {canView ? '在新分頁開啟' : '離線中，這台未下載，無法檢視'}
               </div>
             </div>
@@ -153,7 +153,7 @@ export default function DocActionsSheet({
           {/* 重新命名（只改顯示名 file_name，不搬 storage 物件） */}
           {renaming ? (
             <div className="rounded-md border border-line bg-surface p-3 shadow-1">
-              <div className="mb-2 text-[13px] font-bold text-ink-2">重新命名</div>
+              <div className="mb-2 text-sm font-bold text-ink-2">重新命名</div>
               <input
                 autoFocus
                 value={nameDraft}
@@ -169,7 +169,7 @@ export default function DocActionsSheet({
                     setRenaming(false)
                   }
                 }}
-                className="w-full rounded-md border border-line-strong bg-surface-2 px-3 py-[10px] text-[14.5px] text-ink outline-none focus:border-primary focus:bg-white"
+                className="w-full rounded-md border border-line-strong bg-surface-2 px-3 py-[10px] text-base text-ink outline-none focus:border-primary focus:bg-white"
               />
               <div className="mt-2 flex gap-2">
                 <button
@@ -177,7 +177,7 @@ export default function DocActionsSheet({
                   // 改名中途斷線：輸入框留著字，只停用儲存
                   disabled={locked}
                   onClick={() => void saveName()}
-                  className="flex flex-1 items-center justify-center gap-1 rounded-md bg-primary py-[10px] text-[13.5px] font-bold text-white active:scale-[0.98] disabled:opacity-60"
+                  className="flex flex-1 items-center justify-center gap-1 rounded-md bg-primary py-[10px] text-sm font-bold text-white active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
                 >
                   <Icon name="check" size={15} /> 儲存
                 </button>
@@ -185,7 +185,7 @@ export default function DocActionsSheet({
                   type="button"
                   disabled={busy}
                   onClick={() => setRenaming(false)}
-                  className="flex-1 rounded-md border border-line py-[10px] text-[13.5px] font-bold text-ink-2 active:scale-[0.98] disabled:opacity-60"
+                  className="flex-1 rounded-md border border-line py-[10px] text-sm font-bold text-ink-2 active:scale-[0.98] disabled:opacity-60"
                 >
                   取消
                 </button>
@@ -201,12 +201,12 @@ export default function DocActionsSheet({
               }}
               className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
             >
-              <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+              <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                 <Icon name="edit" size={20} />
               </span>
               <div className="min-w-0">
-                <div className="text-[15px] font-bold">重新命名</div>
-                <div className="truncate text-[12.5px] text-ink-3">目前：{doc.file_name}</div>
+                <div className="text-base font-bold">重新命名</div>
+                <div className="truncate text-sm text-ink-3">目前：{doc.file_name}</div>
               </div>
             </button>
           )}
@@ -214,12 +214,12 @@ export default function DocActionsSheet({
           {/* 變更分類（換 documents.category，連結不受影響） */}
           <div className="rounded-md border border-line bg-surface p-4 shadow-1">
             <div className="mb-[10px] flex items-center gap-3">
-              <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+              <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                 <Icon name="folderOpen" size={20} />
               </span>
               <div className="min-w-0">
-                <div className="text-[15px] font-bold">變更分類</div>
-                <div className="text-[12.5px] text-ink-3">目前：{categoryLabel(doc.category)}</div>
+                <div className="text-base font-bold">變更分類</div>
+                <div className="text-sm text-ink-3">目前：{categoryLabel(doc.category)}</div>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -231,8 +231,8 @@ export default function DocActionsSheet({
                     type="button"
                     disabled={locked || on}
                     onClick={() => void changeCategory(t.k)}
-                    className={`inline-flex items-center gap-[6px] rounded-full px-[13px] py-[7px] text-[13px] font-bold transition active:scale-95 disabled:active:scale-100 ${
-                      on ? 'bg-primary text-white' : 'bg-surface-2 text-ink-2 disabled:opacity-60'
+                    className={`inline-flex items-center gap-[6px] rounded-sm px-[13px] py-[7px] text-sm font-bold transition active:scale-95 disabled:active:scale-100 ${
+                      on ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-surface-2 text-ink-2 disabled:opacity-60'
                     }`}
                   >
                     <Icon name={t.ico} size={14} /> {t.label}
@@ -249,12 +249,12 @@ export default function DocActionsSheet({
             onClick={handleToggleCache}
             className="flex items-center gap-3 rounded-md border border-line bg-surface p-4 text-left shadow-1 active:scale-[0.99] disabled:opacity-60"
           >
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
               <Icon name={cached ? 'minusCircle' : 'download'} size={20} />
             </span>
             <div className="min-w-0">
-              <div className="text-[15px] font-bold">{cached ? '移除此裝置的下載' : '下載供離線使用'}</div>
-              <div className="text-[12.5px] text-ink-3">
+              <div className="text-base font-bold">{cached ? '移除此裝置的下載' : '下載供離線使用'}</div>
+              <div className="text-sm text-ink-3">
                 {/* 講明只刪這台的副本，免得以為連共用文件一起刪了（Codex 2026-12-16） */}
                 {cached ? '共用文件仍保留，只是這台離線時看不到' : '存到本機，落地沒網路也能看'}
               </div>
@@ -268,12 +268,12 @@ export default function DocActionsSheet({
             className="flex items-center gap-3 rounded-md p-4 text-left text-danger-ink active:scale-[0.99] disabled:opacity-60"
             style={{ background: 'var(--pink-soft)' }}
           >
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-white/70">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-white/70">
               <Icon name="trash" size={18} />
             </span>
             <div>
-              <div className="text-[15px] font-bold">刪除文件</div>
-              <div className="text-[12.5px] opacity-80">兩人都會看不到，無法復原</div>
+              <div className="text-base font-bold">刪除文件</div>
+              <div className="text-sm opacity-80">兩人都會看不到，無法復原</div>
             </div>
           </button>
         </div>

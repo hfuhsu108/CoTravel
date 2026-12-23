@@ -1,33 +1,35 @@
 import Avatar from './Avatar'
-import Icon from './Icon'
-import MiniMapBg from './MiniMapBg'
-import { getTripBadge, getTripStatus, formatDateRange } from '../lib/tripStatus'
+import Icon, { type IconName } from './Icon'
+import { getTripBadge, getTripStatus, formatDateRange, type TripStatus } from '../lib/tripStatus'
+import { memberName } from '../lib/people'
 import type { TripWithMembers } from '../lib/types'
-
-// 真實旅程沒有封面圖（階段 1 未做上傳），故依 id 穩定挑一種佔位封面樣式。
-type Cover = 'warm' | 'cool' | 'map'
-function coverVariant(id: string): Cover {
-  let h = 0
-  for (const ch of id) h = (h + ch.charCodeAt(0)) % 3
-  return (['warm', 'cool', 'map'] as const)[h]
-}
 
 interface TripCardProps {
   trip: TripWithMembers
   meId: string
-  big?: boolean
   onOpen: (trip: TripWithMembers) => void
   // 可選：離線唯讀模式不傳，整顆三點選單鈕不渲染
   onMenu?: (trip: TripWithMembers) => void
 }
 
-export default function TripCard({ trip, meId, big = false, onOpen, onMenu }: TripCardProps) {
+// 圖示與列表的分組標題同一組，看圖就知道是哪一類
+const TILE: Record<TripStatus, { icon: IconName; className: string }> = {
+  ongoing: { icon: 'bag', className: 'bg-ok-soft text-ok-ink' },
+  upcoming: { icon: 'plane', className: 'bg-primary-soft text-primary-deep' },
+  past: { icon: 'history', className: 'bg-line text-ink-2' },
+}
+
+const STATUS_TEXT: Record<TripStatus, string> = {
+  ongoing: 'text-ok-ink',
+  upcoming: 'text-primary-deep',
+  past: 'text-ink-2',
+}
+
+// 旅程卡（使用者 2026-12-22 核可示範檔）：旅程沒有封面照片，不再放假地圖與斜紋佔位，
+// 版面留給狀態、名稱、目的地與日期。
+export default function TripCard({ trip, meId, onOpen, onMenu }: TripCardProps) {
   const status = getTripStatus(trip)
-  const live = status === 'ongoing'
-  const badge = getTripBadge(trip)
-  const range = formatDateRange(trip.start_date, trip.end_date)
-  const cover = coverVariant(trip.id)
-  const coverLabel = trip.destination || trip.name
+  const tile = TILE[status]
 
   // 我排前面（左、主色），夥伴在後（右、粉色）
   const members = [...trip.members]
@@ -35,85 +37,55 @@ export default function TripCard({ trip, meId, big = false, onOpen, onMenu }: Tr
     .slice(0, 2)
 
   return (
-    <div
-      className="relative animate-fadeup overflow-hidden rounded-lg"
-      style={{
-        boxShadow: live ? '0 14px 32px rgba(122,108,240,0.22)' : 'var(--sh-2)',
-        outline: live ? '2px solid var(--primary)' : undefined,
-      }}
-    >
-      <button type="button" onClick={() => onOpen(trip)} className="block w-full text-left">
-        <div
-          className={`ph ${cover === 'warm' ? 'ph-warm' : cover === 'cool' ? 'ph-cool' : ''} relative flex items-end`}
-          style={{ height: big ? 138 : 104 }}
-        >
-          {cover === 'map' && <MiniMapBg />}
-          {/* 封面都是淺色佔位（沒有照片）：白字加暗漸層在亮底上仍偏弱，改成底部淡白漸層＋深字（Codex 2026-12-16） */}
-          <div
-            className="absolute inset-0"
-            style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0) 35%, rgba(255,255,255,0.88))' }}
-          />
-          <span className="ph-label absolute left-3 top-[10px] z-[2]">{coverLabel}</span>
-          <div className="relative z-[2] flex w-full items-end justify-between px-[14px] pb-3 text-ink">
-          <div>
-            <div className="font-bold" style={{ fontSize: big ? 22 : 18 }}>
-              {trip.name}
-            </div>
-            <div className="num mt-[2px] font-semibold text-ink-2" style={{ fontSize: 13 }}>
-              {range}
-            </div>
-          </div>
-          <div className="flex">
-            {members.map((m, i) => (
-              <Avatar
-                key={m.user_id}
-                name={m.profile?.display_name}
-                avatarUrl={m.profile?.avatar_url}
-                partner={m.user_id !== meId}
-                size={28}
-                ring
-                className={i > 0 ? '-ml-[9px]' : ''}
-              />
-            ))}
-          </div>
-          </div>
-        </div>
+    <div className="relative animate-fadeup rounded-lg bg-surface shadow-1">
+      <button
+        type="button"
+        onClick={() => onOpen(trip)}
+        className="flex w-full items-stretch gap-3 rounded-lg p-3 text-left transition active:scale-[0.99]"
+      >
+        <span className={`flex w-12 flex-none items-center justify-center rounded-md min-[360px]:w-16 ${tile.className}`}>
+          <Icon name={tile.icon} size={22} />
+        </span>
+        <span className="min-w-0 flex-1 leading-[1.5]">
+          <span className={`block text-sm font-bold ${STATUS_TEXT[status]}`}>
+            {getTripBadge(trip)}
+          </span>
+          <span className="block break-words text-lg font-bold leading-[1.35] text-ink">{trip.name}</span>
+          {trip.destination && (
+            <span className="mt-[2px] flex items-baseline gap-[5px] text-base text-ink">
+              <Icon name="pin" size={12} className="flex-none text-ink-3" />
+              <span className="min-w-0 break-words">{trip.destination}</span>
+            </span>
+          )}
+          <span className="num block text-sm font-semibold text-ink-2">
+            {formatDateRange(trip.start_date, trip.end_date)}
+          </span>
+        </span>
+        {/* min-w：上方留給絕對定位的三點選單，長名稱換行時不會鑽到選單底下 */}
+        <span className="flex min-w-[36px] flex-none items-end justify-end gap-1">
+          {members.map((m) => (
+            <Avatar
+              key={m.user_id}
+              name={memberName(m, '')}
+              avatarUrl={m.profile?.avatar_url}
+              partner={m.user_id !== meId}
+              size={28}
+            />
+          ))}
+        </span>
       </button>
 
-      {/* 狀態徽章 + 三點選單（卡片外層 overlay，與卡片按鈕同層，點擊不觸發進入） */}
-      <div className="absolute right-[10px] top-[10px] z-[5] flex items-center gap-[7px]">
-        {live ? (
-          <span
-            className="inline-flex items-center gap-[6px] rounded-full px-[11px] py-[5px] text-[12.5px] font-bold"
-            // 原 #d6435f 對此底僅 3.88:1
-            style={{ background: '#ffeef0', color: 'var(--danger-ink)' }}
-          >
-            <span className="inline-block h-[7px] w-[7px] rounded-full bg-current" />
-            {badge}
-          </span>
-        ) : (
-          <span
-            className="inline-flex items-center rounded-full px-[11px] py-[5px] text-[12.5px] font-bold"
-            style={
-              status === 'upcoming'
-                ? { background: 'rgba(255,255,255,0.92)', color: 'var(--primary-deep)' }
-                : { background: 'rgba(255,255,255,0.85)', color: 'var(--ink-2)' }
-            }
-          >
-            {badge}
-          </span>
-        )}
-        {onMenu && (
-          <button
-            type="button"
-            onClick={() => onMenu(trip)}
-            aria-label={`${trip.name}的旅程選單`}
-            className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-white/85 text-ink-2 shadow-1 active:scale-90"
-          >
-            <Icon name="more" size={18} fill />
-          </button>
-        )}
-      </div>
+      {/* 與卡片按鈕同層，點選單不會連帶打開旅程 */}
+      {onMenu && (
+        <button
+          type="button"
+          onClick={() => onMenu(trip)}
+          aria-label={`${trip.name}的旅程選單`}
+          className="absolute right-[2px] top-[2px] flex h-11 w-11 items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
+        >
+          <Icon name="more" size={18} fill />
+        </button>
+      )}
     </div>
   )
 }

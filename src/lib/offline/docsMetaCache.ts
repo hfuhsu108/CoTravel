@@ -61,3 +61,13 @@ export async function getDocsSnapshot(tripId: string): Promise<DocsSnapshot | nu
   const result = await tx<DocsSnapshot | undefined>('readonly', (s) => s.get(tripId))
   return result ?? null
 }
+
+// 已不是這趟成員時清掉這一份
+export function removeDocsSnapshot(tripId: string): Promise<void> {
+  return tx('readwrite', (s) => s.delete(tripId)).then(() => undefined)
+}
+
+// 登出或換帳號時整批清掉文件清單快照
+export function clearDocsSnapshots(): Promise<void> {
+  return tx('readwrite', (s) => s.clear()).then(() => undefined)
+}

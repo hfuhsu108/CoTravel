@@ -35,14 +35,14 @@ export default function AreaCard({
           <Icon name="area" size={22} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15.5px] font-extrabold">{item.name}</div>
+          <div className="truncate text-base font-extrabold">{item.name}</div>
           <div className="mt-1 flex items-center gap-[7px]">
             {item.time_slot && (
-              <span className="rounded-full bg-primary-soft px-[9px] py-[2px] text-xs font-bold text-primary-deep">
+              <span className="rounded-sm bg-primary-soft px-[9px] py-[2px] text-xs font-bold text-primary-deep">
                 {item.time_slot}
               </span>
             )}
-            <span className="text-[12.5px] font-bold text-ink-3">{candidates.length} 個候選</span>
+            <span className="text-sm font-bold text-ink-3">{candidates.length} 個候選</span>
           </div>
         </div>
         <button
@@ -67,7 +67,7 @@ export default function AreaCard({
       {open && (
         <div className="px-3 pb-3">
           {candidates.length === 0 && (
-            <div className="border-t border-line py-3 text-center text-[13px] text-ink-3">
+            <div className="border-t border-line py-3 text-center text-sm text-ink-3">
               還沒有候選店家
             </div>
           )}
@@ -92,7 +92,7 @@ export default function AreaCard({
                   type="button"
                   onClick={() => onToggleCandidate(c)}
                   aria-label={c.chosen ? '取消選定' : '選定這天要去'}
-                  className="flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
+                  className="tap flex h-5 w-5 flex-none items-center justify-center rounded-[6px] border-2 transition-colors"
                   style={{
                     background: c.chosen ? 'var(--primary)' : 'var(--surface)',
                     borderColor: c.chosen ? 'var(--primary)' : 'var(--line-strong)',

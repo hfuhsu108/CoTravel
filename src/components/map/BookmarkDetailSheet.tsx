@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import type { Day, Document, Item, TripMemberWithProfile } from '../../lib/types'
 import { memberName } from '../../lib/people'
 import { displayName, type ItemPatch } from '../../lib/itinerary'
-import { googleMapsPlaceUrl, kkdaySearchUrl, klookSearchUrl, openExternal } from '../../lib/deeplinks'
+import { kkdaySearchUrl, klookSearchUrl, openExternal } from '../../lib/deeplinks'
 import { useLivePlaceDetails } from '../../lib/useLivePlaceDetails'
 import { listDocumentsByItem } from '../../lib/documents'
 import Icon from '../Icon'
@@ -11,23 +11,28 @@ import Avatar from '../Avatar'
 import LinkedDocs from '../docs/LinkedDocs'
 import DocLinkSheet from '../docs/DocLinkSheet'
 import { DetailHead, InfoRow, Eyebrow } from './detail/parts'
-import TagEditor from './detail/TagEditor'
-import CategoryPicker from './detail/CategoryPicker'
-import { categoryOf } from '../../lib/placeCategory'
+import { CategoryRow, MapButtons, TagsRow } from './detail/rows'
+import NotesField from './detail/NotesField'
 import PlacePhoto, { NoPhotoHero } from './PlacePhoto'
 import { useOverlayKeys } from '../../lib/useOverlayKeys'
 import DayChoiceGrid from './DayChoiceGrid'
-import { bookmarkRemovalBlockedText, confirmBookmarkRemoval } from '../../lib/bookmarkRemoval'
+import BookmarkActionSheet from './BookmarkActionSheet'
+import type { PlaceGroup } from '../../lib/bookmarkPlaces'
 
 interface BookmarkDetailSheetProps {
   item: Item
+  // 這個景點的所有筆：標籤、排程次數、刪除都以景點為單位，和書籤列表的合併卡一致
+  group: PlaceGroup
   days: Day[]
+  knownTags: string[]
   members: TripMemberWithProfile[]
   meId: string
   onClose: () => void
-  onUpdate: (patch: ItemPatch) => Promise<void>
+  onUpdate: (patch: ItemPatch, base?: ItemPatch) => Promise<void>
+  onUpdateTags: (tags: string[]) => Promise<void>
   onScheduleToDay: (dayId: string) => Promise<void>
-  onRemove: () => Promise<void>
+  onRemove: () => Promise<void> // 確認與復原由「⋯」動作面板與地圖頁處理
+  onViewDay: (item: Item) => void
   viewingDayId?: string | null // 地圖頁正在看的那天：選日時加外框
   candidateNames?: string[] // 區域的候選店家名（摘要、展開清單與刪除確認用）
 }
@@ -36,14 +41,18 @@ const EMPTY_NAMES: string[] = []
 
 export default function BookmarkDetailSheet({
   item,
+  group,
   days,
+  knownTags,
   viewingDayId,
   members,
   meId,
   onClose,
   onUpdate,
+  onUpdateTags,
   onScheduleToDay,
   onRemove,
+  onViewDay,
   candidateNames = EMPTY_NAMES,
 }: BookmarkDetailSheetProps) {
   const { tripId = '' } = useParams()
@@ -54,11 +63,15 @@ export default function BookmarkDetailSheet({
   const [showCandidates, setShowCandidates] = useState(false)
   const [editingAlias, setEditingAlias] = useState(false)
   const [aliasDraft, setAliasDraft] = useState('')
-  const [notes, setNotes] = useState(item.notes ?? '')
+  const aliasBaseRef = useRef<string | null | undefined>(undefined) // 開始編輯別名時的原值
   const [busy, setBusy] = useState(false)
   const [linkedDocs, setLinkedDocs] = useState<Document[]>([])
   const [manageOpen, setManageOpen] = useState(false)
   const [dayPickerOpen, setDayPickerOpen] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const scheduledCounts = new Map<string, number>()
+  for (const it of group.scheduled)
+    if (it.day_id) scheduledCounts.set(it.day_id, (scheduledCounts.get(it.day_id) ?? 0) + 1)
 
   useEffect(() => {
     let active = true
@@ -94,24 +107,19 @@ export default function BookmarkDetailSheet({
     }
   }
 
-  // 備註靠 onBlur 存檔，但切分頁/關閉造成 unmount 不觸發 blur → cleanup 補存未儲存的備註
-  const notesFlushRef = useRef<() => void>(() => {})
-  notesFlushRef.current = () => {
-    const next = notes.trim() || null
-    if (next !== (item.notes ?? null)) void onUpdate({ notes: next }).catch(() => {})
-  }
-  useEffect(() => () => notesFlushRef.current(), [])
-
-  function saveAlias() {
+  async function saveAlias() {
     const next = aliasDraft.trim()
     const finalAlias = !next || next === item.name ? null : next
-    if (finalAlias !== (item.alias ?? null)) void saveIfChanged({ alias: finalAlias })
     setEditingAlias(false)
-  }
-
-  function handleNavigate() {
-    if (item.lat == null || item.lng == null) return
-    openExternal(googleMapsPlaceUrl(item.lat, item.lng, item.google_place_id))
+    if (finalAlias === (item.alias ?? null)) return
+    const base = aliasBaseRef.current
+    try {
+      await onUpdate({ alias: finalAlias }, base === undefined ? undefined : { alias: base })
+    } catch {
+      // 沒存成（斷線或旅伴剛改過，原因在錯誤浮層）：回到編輯狀態保留打的字；再存一次＝確定用這個
+      aliasBaseRef.current = undefined
+      setEditingAlias(true)
+    }
   }
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -136,7 +144,7 @@ export default function BookmarkDetailSheet({
         <PlacePhoto
           item={item}
           alt={displayName(item)}
-          className="h-[210px] w-full object-cover"
+          className="h-[210px] w-full object-cover land:h-[120px]"
           fallback={<NoPhotoHero item={item} />}
         />
 
@@ -144,17 +152,17 @@ export default function BookmarkDetailSheet({
           type="button"
           onClick={onClose}
           aria-label="返回"
-          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-[13px] bg-white/90 text-ink-2 shadow-1 active:scale-95"
+          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
           style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
         >
           <Icon name="back" size={20} />
         </button>
 
-        {author && (
-          <div
-            className="absolute right-[14px]"
-            style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
-          >
+        <div
+          className="absolute right-[14px] flex items-center gap-2"
+          style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
+        >
+          {author && (
             <Avatar
               name={memberName(author, '')}
               avatarUrl={author.profile?.avatar_url}
@@ -162,8 +170,18 @@ export default function BookmarkDetailSheet({
               size={30}
               ring
             />
-          </div>
-        )}
+          )}
+          {/* 刪除收進「⋯」，不再和「排入行程」並排常駐（muse 回報易誤觸；與書籤列表同一個動作面板） */}
+          <button
+            type="button"
+            onClick={() => setActionsOpen(true)}
+            aria-label={`更多：${displayName(item)}`}
+            aria-haspopup="dialog"
+            className="flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
+          >
+            <Icon name="more" size={18} />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 pb-8 pt-[18px]">
@@ -174,18 +192,18 @@ export default function BookmarkDetailSheet({
                 autoFocus
                 value={aliasDraft}
                 onChange={(e) => setAliasDraft(e.target.value)}
-                onBlur={saveAlias}
+                onBlur={() => void saveAlias()}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     // 注音選字的 Enter 不能當成送出；Safari 不支援 isComposing，要靠 keyCode 229 補
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     e.preventDefault()
-                    saveAlias()
+                    e.currentTarget.blur() // 由 onBlur 存，避免存兩次
                   } else if (e.key === 'Escape') {
                     setEditingAlias(false)
                   }
                 }}
-                className="w-full rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-[22px] font-bold text-ink outline-none focus:border-primary focus:bg-white"
+                className="w-full rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-xl font-bold text-ink outline-none focus:border-primary focus:bg-white"
               />
             ) : (
               <span className="inline-flex items-center gap-2">
@@ -195,9 +213,10 @@ export default function BookmarkDetailSheet({
                   aria-label="編輯別名"
                   onClick={() => {
                     setAliasDraft(displayName(item))
+                    aliasBaseRef.current = item.alias ?? null
                     setEditingAlias(true)
                   }}
-                  className="flex h-7 w-7 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
+                  className="tap flex h-7 w-7 flex-none items-center justify-center rounded-full text-ink-3 active:scale-90"
                 >
                   <Icon name="edit" size={16} />
                 </button>
@@ -206,11 +225,11 @@ export default function BookmarkDetailSheet({
           }
           badge={
             scheduled ? (
-              <span className="inline-flex items-center rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
+              <span className="inline-flex items-center rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
                 Day {dayIndex}
               </span>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-pink-soft px-[11px] py-[5px] text-[12.5px] font-bold text-pink-deep">
+              <span className="inline-flex items-center rounded-sm bg-pink-soft px-[11px] py-[5px] text-sm font-bold text-pink-deep">
                 書籤
               </span>
             )
@@ -227,12 +246,14 @@ export default function BookmarkDetailSheet({
                   </span>
                 )}
                 {item.alias && item.alias.trim() && (
-                  <span className="text-[12.5px] text-ink-3">原名：{item.name}</span>
+                  <span className="text-sm text-ink-3">原名：{item.name}</span>
                 )}
               </span>
             ) : undefined
           }
         />
+
+        <MapButtons item={item} />
 
         {/* 區域沒有地址與營業時間，改顯示它的範圍與候選（Codex 2026-12-16：書籤裡要一直看得出是區域） */}
         {item.type === 'area' ? (
@@ -255,13 +276,13 @@ export default function BookmarkDetailSheet({
               type="button"
               onClick={() => setShowCandidates((v) => !v)}
               aria-expanded={showCandidates}
-              className="inline-flex items-center gap-1 text-[13px] font-bold text-primary-deep"
+              className="inline-flex items-center gap-1 text-sm font-bold text-primary-deep"
             >
               {showCandidates ? '收起候選店家' : '看候選店家'}
               <Icon name="chevD" size={12} className={showCandidates ? 'rotate-180' : ''} />
             </button>
             {showCandidates && (
-              <ul className="mt-1 list-disc pl-5 text-[13.5px] leading-[1.6] text-ink-2">
+              <ul className="mt-1 list-disc pl-5 text-sm leading-[1.6] text-ink-2">
                 {candidateNames.map((n, i) => (
                   <li key={`${i}-${n}`}>{n}</li>
                 ))}
@@ -271,60 +292,30 @@ export default function BookmarkDetailSheet({
         )}
         {item.type === 'area' ? null : (
           <>
-            <InfoRow icon="pin" label="地址" value={live?.address ?? '—'} />
-            <InfoRow icon="clock" label="營業" value={live?.hoursToday ?? '—'} />
+            {live?.address && <InfoRow icon="pin" label="地址" value={live.address} />}
+            {live?.hoursToday && <InfoRow icon="clock" label="營業" value={live.hoursToday} />}
           </>
         )}
 
-        {item.type === 'point' && (
-          <div className="my-4">
-            <Eyebrow>類型</Eyebrow>
-            <div className="mt-2">
-              <CategoryPicker
-                value={categoryOf(item)}
-                busy={busy}
-                onChange={(c) => void saveIfChanged({ place_category: c })}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="my-4">
-          <Eyebrow>書籤</Eyebrow>
-          <div className="mt-2">
-            <TagEditor tags={item.tags} busy={busy} onChange={(tags) => void saveIfChanged({ tags })} />
-          </div>
-        </div>
-
-        <div className="my-4">
-          <Eyebrow>備註</Eyebrow>
-          <textarea
-            value={notes}
-            disabled={busy}
-            onChange={(e) => setNotes(e.target.value)}
-            onBlur={() => {
-              const next = notes.trim() || null
-              if (next !== (item.notes ?? null)) void saveIfChanged({ notes: next })
+        <div className="-mt-px border-t border-line">
+          {item.type === 'point' && (
+            <CategoryRow item={item} busy={busy} onChange={(c) => void saveIfChanged({ place_category: c })} />
+          )}
+          {/* 顯示與寫回都以景點為單位：同一景點排了幾次，各筆標籤一起改（Codex 2026-12-17 晚間覆核） */}
+          <TagsRow
+            tags={group.tags}
+            busy={busy}
+            onChange={(tags) => {
+              setBusy(true)
+              onUpdateTags(tags)
+                .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
+                .finally(() => setBusy(false))
             }}
-            placeholder="想記的事，例如：門票記得帶、早點到避開人潮"
-            rows={3}
-            className="mt-2 w-full resize-none rounded-lg border border-line bg-surface-2 px-[15px] py-[13px] text-[14.5px] leading-[1.55] text-ink-2 outline-none focus:border-primary focus:bg-white"
           />
+          <LinkedDocs row docs={linkedDocs} onManage={() => setManageOpen(true)} />
         </div>
 
-        <LinkedDocs docs={linkedDocs} onManage={() => setManageOpen(true)} />
-
-        <div className="mb-[10px]">
-          <button
-            type="button"
-            onClick={handleNavigate}
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-primary py-[14px] text-base font-bold text-white active:scale-[0.98]"
-            style={{ boxShadow: '0 6px 16px rgba(122,108,240,.35)' }}
-          >
-            {/* 只開地點、不帶路線，所以不叫「導航」（使用者 2026-12-16 選定） */}
-            <Icon name="pin" size={17} /> 在 Google 地圖開啟
-          </button>
-        </div>
+        <NotesField item={item} onUpdate={onUpdate} placeholder="想記的事，例如：門票記得帶、早點到避開人潮" rows={3} />
 
         <div className="mb-[14px]">
           <Eyebrow>訂票・活動</Eyebrow>
@@ -332,14 +323,14 @@ export default function BookmarkDetailSheet({
             <button
               type="button"
               onClick={() => openExternal(kkdaySearchUrl(displayName(item)))}
-              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
             >
               <Icon name="ticket" size={16} /> KKday
             </button>
             <button
               type="button"
               onClick={() => openExternal(klookSearchUrl(displayName(item)))}
-              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
             >
               <Icon name="ticket" size={16} /> Klook
             </button>
@@ -351,43 +342,26 @@ export default function BookmarkDetailSheet({
             type="button"
             disabled={busy}
             onClick={() => setDayPickerOpen((o) => !o)}
-            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:opacity-50"
+            className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[14px] text-base font-bold text-primary-deep active:scale-[0.98] disabled:bg-off disabled:text-off-ink disabled:shadow-none"
           >
-            <Icon name={scheduled ? 'calendar' : 'plus'} size={16} />
-            {scheduled ? '改排日期' : '排入行程'}
+            <Icon name="plus" size={16} />
+            {/* 和列表同一套「再加一次」：已排的那天保留，所以不叫「改排」 */}
+            {group.scheduled.length > 0 ? '再排一天' : '排入行程'}
           </button>
-          {/* 已排入者不可從書籤刪除（lib/bookmarkRemoval），不放刪除鈕，改在下方說明怎麼做 */}
-          {!scheduled && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (!confirmBookmarkRemoval(item, candidateCount)) return
-                setBusy(true)
-                onRemove()
-                  .catch(() => {}) // 失敗已由 MapTab 錯誤浮層顯示
-                  .finally(() => setBusy(false))
-              }}
-              className="flex flex-1 items-center justify-center gap-2 rounded-md bg-pink-soft py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
-            >
-              <Icon name="trash" size={16} /> 刪除此地點
-            </button>
-          )}
         </div>
-        {scheduled && (
-          <p className="mt-2 text-center text-[12.5px] text-ink-3">
-            {bookmarkRemovalBlockedText(item, days)}
-          </p>
-        )}
 
         {dayPickerOpen && (
           <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3">
-            <div className="mb-2 text-[13px] font-bold text-ink-2">排到哪一天？</div>
+            <div className="mb-2 text-sm font-bold text-ink-2">排到哪一天？</div>
+            {group.scheduled.length > 0 && (
+              <p className="mb-2 text-xs text-ink-3">已排的那天會保留；點任一天都是再多排一次。</p>
+            )}
             <DayChoiceGrid
               days={days}
-              currentDayId={item.day_id}
+              currentDayId={null}
               viewingDayId={viewingDayId}
               busy={busy}
+              scheduledCounts={scheduledCounts}
               onPick={async (id) => {
                 setBusy(true)
                 try {
@@ -412,6 +386,22 @@ export default function BookmarkDetailSheet({
           targetName={displayName(item)}
           onChanged={refreshLinked}
           onClose={() => setManageOpen(false)}
+        />
+      )}
+
+      {actionsOpen && (
+        <BookmarkActionSheet
+          group={group}
+          days={days}
+          knownTags={knownTags}
+          candidateCount={candidateCount}
+          onClose={() => setActionsOpen(false)}
+          onViewDay={(it) => {
+            setActionsOpen(false)
+            onViewDay(it)
+          }}
+          onRemove={onRemove}
+          onUpdateTags={onUpdateTags}
         />
       )}
     </div>

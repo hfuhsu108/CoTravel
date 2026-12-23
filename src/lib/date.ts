@@ -6,14 +6,8 @@ function parts(dateStr: string): { y: number; m: number; d: number } {
   return { y, m, d }
 }
 
-// '2026-07-13' → '7/13 日'（Day 分頁 / 側欄標題用）
-export function formatDayLabel(dateStr: string): string {
-  const { y, m, d } = parts(dateStr)
-  const wd = WEEKDAY[new Date(y, m - 1, d).getDay()]
-  return `${m}/${d} ${wd}`
-}
-
-// '2027-01-25' → '1/25(一)'（文件匣機票、住宿頁；使用者指定半形括號）
+// '2027-01-25' → '1/25(一)'（使用者指定半形括號）。
+// 全站同一種寫法：不加括號時「1/25 一」的「一」看起來像破折號
 export function formatDateParen(dateStr: string): string {
   const { y, m, d } = parts(dateStr)
   if (!y || !m || !d) return dateStr
@@ -42,9 +36,9 @@ export function tripDayIndex(dateStr: string, start: string | null, end: string 
   return daysBetween(start, dateStr) + 1
 }
 
-// 選日按鈕統一用「7/13 日 · Day 2」：只寫 Day N 時，使用者得自己換算是星期幾
+// 選日按鈕統一用「7/13(日) · Day 2」：只寫 Day N 時，使用者得自己換算是星期幾
 export function formatDayChoice(day: { date: string; day_index: number }): string {
-  return `${formatDayLabel(day.date)} · Day ${day.day_index}`
+  return `${formatDateParen(day.date)} · Day ${day.day_index}`
 }
 
 // timestamptz ISO 字串 → 相對時間（通知清單用）。超過 7 天直接顯示日期，避免「53 天前」這種沒資訊量的字
@@ -59,6 +53,13 @@ export function formatRelative(iso: string): string {
   if (day <= 7) return `${day} 天前`
   const d = new Date(iso)
   return `${d.getMonth() + 1}/${d.getDate()}`
+}
+
+// 離線副本的儲存時間：'12/22 08:05'
+export function formatSyncTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '未知時間'
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 // 旅程日期區間：'7/12 – 7/16'；缺值回 null

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
-import { getTripWithMembers } from '../../lib/api'
+import { requireTrip, TripGoneError } from '../../lib/api'
 import {
   listDocuments,
   listDocumentsByTransport,
@@ -30,7 +30,7 @@ import FlightFormSheet from '../../components/docs/FlightFormSheet'
 import LodgingCard from '../../components/docs/LodgingCard'
 import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
 import DocLinkSheet from '../../components/docs/DocLinkSheet'
-import { formatDateParen, tripDayIndex } from '../../lib/date'
+import { formatDateParen, formatSyncTime, tripDayIndex } from '../../lib/date'
 import { DOC_TABS, categoryLabel } from '../../components/docs/docMeta'
 import TripHeader from '../../components/TripHeader'
 import { recall, remember } from '../../lib/tabMemory'
@@ -38,7 +38,7 @@ import { recall, remember } from '../../lib/tabMemory'
 // 畫面 4 文件匣：四分類上傳/瀏覽 + 離線快取（IndexedDB）。連結在行程/交通詳情頁管理（多對多）。
 function LoadingBox({ what }: { what: string }) {
   return (
-    <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] text-ink-3" role="status">
+    <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-sm text-ink-3" role="status">
       正在讀取{what}…
     </p>
   )
@@ -46,12 +46,12 @@ function LoadingBox({ what }: { what: string }) {
 
 function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
-    <div className="flex items-center justify-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-4 text-[13px] leading-[1.5] text-ink-2">
+    <div className="flex items-center justify-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-4 text-sm leading-[1.5] text-ink-2">
       {what}讀取失敗（原資料沒有被刪除）
       <button
         type="button"
         onClick={onRetry}
-        className="rounded-[10px] bg-primary px-3 py-[6px] text-[13px] font-bold text-white"
+        className="rounded-md bg-primary px-3 py-[6px] text-sm font-bold text-white"
       >
         重試
       </button>
@@ -59,18 +59,14 @@ function LoadFailed({ what, onRetry }: { what: string; onRetry: () => void }) {
   )
 }
 
-function formatSyncTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '未知時間'
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
 export default function DocsTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
   // 成員以 provider 的為準（旅伴改名即時更新）；離線時退回本頁讀到的快照
-  const { ticks, members: liveMembers, people } = useTripRealtime()
+  const { ticks, trip: liveTrip, members: liveMembers, people, bumpLocal } = useTripRealtime()
+  // 航班與住宿會建立／改動行程項目（機場、住宿日）與交通段：存好就叫背景的地圖頁重讀，不等即時事件
+  const notifyItinerary = useCallback(() => bumpLocal(['items', 'transports']), [bumpLocal])
 
   const [documents, setDocuments] = useState<Document[]>([])
   const [linkCounts, setLinkCounts] = useState<Map<string, number>>(new Map())
@@ -151,11 +147,10 @@ export default function DocsTab() {
       setError(null)
       try {
         const [trip, docs, cached] = await Promise.all([
-          getTripWithMembers(tripId),
+          requireTrip(tripId),
           listDocuments(tripId),
           listCachedPaths(),
         ])
-        if (!trip) throw new Error('找不到這趟旅程，或你不是成員')
         const counts = await listLinkCounts(docs.map((d) => d.id))
         if (!active) return
         setMembers(trip.members)
@@ -169,7 +164,14 @@ export default function DocsTab() {
       } catch (e) {
         // 網路失敗：用快照唯讀還原清單；已快取路徑是本機狀態，另行讀取
         // （上面 Promise.all 整包 reject，cached 沒拿到）
-        const snap = await getDocsSnapshot(tripId)
+        // 已不是成員就不退回快照（requireTrip 已把這台裝置上的副本清掉）
+        const snap =
+          e instanceof TripGoneError
+            ? null
+            : await getDocsSnapshot(tripId).catch((cacheErr) => {
+                console.warn('[docs] 讀取離線清單失敗', cacheErr)
+                return null
+              })
         if (active && snap) {
           setMembers(snap.members)
           setTripStart(snap.tripStart)
@@ -194,6 +196,13 @@ export default function DocsTab() {
       active = false
     }
   }, [tripId, reloadKey])
+
+  // 旅程改期：航班、住宿的「第幾天」與日期提醒要跟著新日期
+  useEffect(() => {
+    if (!liveTrip) return
+    setTripStart(liveTrip.start_date)
+    setTripEnd(liveTrip.end_date)
+  }, [liveTrip])
 
   // 離線清單快照跟著線上清單走：上傳、附檔、改名、刪除、即時同步後都覆寫，
   // 否則剛上傳的檔案雖已下載到本機，斷線重進時清單裡卻沒有那一列。
@@ -306,6 +315,7 @@ export default function DocsTab() {
   // 刪除航班：只移除 flight 交通段（起訖機場 point 保留）。throw 交給航班表單底部的刪除鈕顯示。
   async function handleDeleteFlight(flight: FlightView) {
     await removeTransport(flight.transport.id)
+    notifyItinerary()
     setFlights((prev) => prev.filter((f) => f.transport.id !== flight.transport.id))
     logActivity(
       tripId,
@@ -342,6 +352,7 @@ export default function DocsTab() {
   }
 
   async function handleFlightSaved(cacheFailed?: boolean) {
+    notifyItinerary()
     await afterAttachmentSaved(cacheFailed)
     await reloadFlights()
     // 機票檔上傳會新增文件，刷新文件清單與連結數
@@ -398,11 +409,13 @@ export default function DocsTab() {
   // 刪除住宿：住宿項目經 items.lodging_id cascade 自動清。throw 交給住宿表單底部的刪除鈕顯示。
   async function handleDeleteLodging(lodging: Lodging) {
     await removeLodging(lodging.id)
+    notifyItinerary()
     setLodgings((prev) => prev.filter((l) => l.id !== lodging.id))
     logActivity(tripId, meId, 'item_remove', `刪除了住宿「${lodging.name}」`)
   }
 
   async function handleLodgingSaved(cacheFailed?: boolean) {
+    notifyItinerary()
     await afterAttachmentSaved(cacheFailed)
     await reloadLodgings()
     try {
@@ -595,13 +608,13 @@ export default function DocsTab() {
       </div>
       {/* appbar：標題 + 離線狀態鈕（線上可手動切預覽；真離線時鎖定） */}
       <div className="flex flex-none items-center justify-between px-4 pb-2">
-        <h1 className="text-[26px] font-bold tracking-[-0.02em]">文件匣</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.02em]">文件匣</h1>
         <button
           type="button"
           disabled={!online || snapshotAt !== null}
           onClick={() => setOfflinePreview((v) => !v)}
           title={offlinePreview ? '結束離線預覽' : '預覽這台裝置離線時能看到的內容'}
-          className="inline-flex items-center gap-[7px] rounded-[13px] border px-3 py-2 text-[12.5px] font-bold disabled:opacity-90"
+          className="inline-flex items-center gap-[7px] rounded-md border px-3 py-2 text-sm font-bold disabled:opacity-90"
           style={
             effectiveOffline
               ? { color: 'var(--warn-ink)', background: 'var(--warn-soft)', borderColor: '#f3dcc0' }
@@ -631,8 +644,8 @@ export default function DocsTab() {
               type="button"
               onClick={() => setTab(t.k)}
               aria-pressed={on}
-              className={`inline-flex min-w-0 items-center justify-center gap-[5px] rounded-[13px] px-[6px] py-[9px] text-[13.5px] font-bold shadow-1 transition ${
-                on ? 'bg-primary text-white' : 'bg-surface text-ink-2'
+              className={`inline-flex min-w-0 items-center justify-center gap-[5px] rounded-md px-[6px] py-[9px] text-sm font-bold shadow-1 transition ${
+                on ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-surface text-ink-2'
               }`}
             >
               <span className="max-[389px]:hidden">
@@ -640,8 +653,8 @@ export default function DocsTab() {
               </span>
               <span className="whitespace-nowrap">{t.label}</span>
               <span
-                className={`num rounded-full px-[6px] py-px text-[11px] ${
-                  on ? 'bg-white/25' : 'bg-line'
+                className={`num rounded-sm px-[6px] py-px text-xs ${
+                  on ? 'bg-white' : 'bg-line'
                 }`}
               >
                 {n}
@@ -656,7 +669,7 @@ export default function DocsTab() {
           role="status"
           className="pointer-events-none fixed inset-x-0 top-[max(16px,env(safe-area-inset-top))] z-[60] flex justify-center px-4"
         >
-          <span className="inline-flex items-center gap-[6px] rounded-full bg-ink px-4 py-[9px] text-[13.5px] font-bold text-white shadow-3">
+          <span className="inline-flex items-center gap-[6px] rounded-md bg-ink px-4 py-[9px] text-sm font-bold text-white shadow-3">
             <Icon name="check" size={14} /> {copied}
           </span>
         </div>
@@ -664,7 +677,7 @@ export default function DocsTab() {
 
       {notice && (
         <div className="flex-none px-4 pb-[10px]">
-          <div className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+          <div className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
             <Icon name="warn" size={14} className="mt-[3px] flex-none" />
             <span className="flex-1">{notice}</span>
             <button
@@ -683,7 +696,7 @@ export default function DocsTab() {
         <div className="flex-none px-4 pb-[10px]">
           <div
             role="status"
-            className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink"
+            className="flex items-start gap-2 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink"
           >
             <Icon name="cloud" size={14} className="mt-[3px] flex-none" />
             <span className="flex-1">
@@ -719,7 +732,7 @@ export default function DocsTab() {
       {/* 離線準備的問題只在這裡講一次、一顆重試：整趟旅程的數字，不跟目前分類的可用數混在同一句 */}
       {((snapshotFailed && (!effectiveOffline || previewing)) || orphanCached.length > 0) && (
         <div className="flex-none px-4 pb-[10px]">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warn-soft px-3 py-2 text-[13px] leading-[1.5] text-warn-ink">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
             <Icon name="warn" size={14} className="flex-none" />
             <span className="min-w-0 flex-1">
               {orphanCached.length > 0
@@ -741,7 +754,7 @@ export default function DocsTab() {
 
       {effectiveOffline && (
         <div className="flex-none px-4 pb-[10px]">
-          <div className="rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-bold leading-[1.6] text-warn-ink">
+          <div className="rounded-md bg-warn-soft px-3 py-2 text-sm font-bold leading-[1.6] text-warn-ink">
             <div className="flex items-center gap-[6px]">
               <Icon name={previewing ? 'eye' : 'cloudoff'} size={13} />
               {offlinePreview && online && snapshotAt === null
@@ -779,7 +792,7 @@ export default function DocsTab() {
         {tab === 'flight' && (
           <div className="mb-4">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-[15px] font-bold">航班</h3>
+              <h3 className="text-base font-bold">航班</h3>
               {!effectiveOffline && (
                 <button
                   type="button"
@@ -787,7 +800,7 @@ export default function DocsTab() {
                     setEditingFlight(null)
                     setFlightFormOpen(true)
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-primary px-[14px] py-2 text-[13px] font-bold text-white active:scale-95"
+                  className="tap inline-flex items-center gap-1 rounded-md bg-primary px-[14px] py-2 text-sm font-bold text-white active:scale-95"
                 >
                   <Icon name="plus" size={15} /> 新增航班
                 </button>
@@ -795,7 +808,7 @@ export default function DocsTab() {
             </div>
             {/* 航班不在離線快照內：預覽時照實呈現「沒網路看不到」，真斷線也不可說成「尚無航班」 */}
             {(effectiveOffline && (offlinePreview || flights.length === 0)) ? (
-              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-sm leading-[1.5] text-ink-3">
                 離線時無法載入航班資訊。
                 {cachedInTab > 0 ? '下方可查看已下載的機票檔案。' : '這台裝置沒有可離線開啟的機票檔案。'}
               </p>
@@ -804,7 +817,7 @@ export default function DocsTab() {
             ) : !flightsLoaded ? (
               <LoadingBox what="航班" />
             ) : flights.length === 0 ? (
-              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-sm leading-[1.5] text-ink-3">
                 尚無航班。點「新增航班」輸入起訖機場與時間，系統會自動建立機場地點、換算時區與飛行時數。
               </p>
             ) : (
@@ -813,7 +826,7 @@ export default function DocsTab() {
                   const dayN = g.date ? tripDayIndex(g.date, tripStart, tripEnd) : null
                   return (
                     <section key={g.date || 'nodate'} className="flex flex-col gap-[10px]">
-                      <h4 className="num px-1 text-[13.5px] font-bold text-ink-2">
+                      <h4 className="num px-1 text-sm font-bold text-ink-2">
                         {g.date ? formatDateParen(g.date) : '未填日期'}
                         {dayN && <span className="text-ink-3"> · Day {dayN}</span>}
                       </h4>
@@ -848,12 +861,12 @@ export default function DocsTab() {
                 緊貼標題靠左：靠右時捲到下方會落在右下加號底下，約三成按鈕面積被攔截（Codex 晚間複審 #4） */}
             {(byTab.length > 0 || !effectiveOffline) && (
               <div className="mb-2 mt-5 flex items-center gap-3">
-                <h3 className="text-[15px] font-bold">機票檔案</h3>
+                <h3 className="text-base font-bold">機票檔案</h3>
                 {!effectiveOffline && (
                   <button
                     type="button"
                     onClick={() => setUploadOpen('file')}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-[14px] py-2 text-[13px] font-bold text-primary-deep active:scale-95"
+                    className="tap inline-flex items-center gap-1 rounded-md bg-primary-soft px-[14px] py-2 text-sm font-bold text-primary-deep active:scale-95"
                   >
                     <Icon name="upload" size={15} /> 上傳機票
                   </button>
@@ -866,7 +879,7 @@ export default function DocsTab() {
         {tab === 'lodging' && (
           <div className="mb-4">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-[15px] font-bold">住宿</h3>
+              <h3 className="text-base font-bold">住宿</h3>
               {!effectiveOffline && (
                 <button
                   type="button"
@@ -874,14 +887,14 @@ export default function DocsTab() {
                     setEditingLodging(null)
                     setLodgingFormOpen(true)
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-primary px-[14px] py-2 text-[13px] font-bold text-white active:scale-95"
+                  className="tap inline-flex items-center gap-1 rounded-md bg-primary px-[14px] py-2 text-sm font-bold text-white active:scale-95"
                 >
                   <Icon name="plus" size={15} /> 新增住宿
                 </button>
               )}
             </div>
             {(effectiveOffline && (offlinePreview || lodgings.length === 0)) ? (
-              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-sm leading-[1.5] text-ink-3">
                 離線時無法載入住宿資訊。
                 {cachedInTab > 0 ? '下方可查看已下載的訂房單。' : '這台裝置沒有可離線開啟的訂房單。'}
               </p>
@@ -890,7 +903,7 @@ export default function DocsTab() {
             ) : !lodgingsLoaded ? (
               <LoadingBox what="住宿" />
             ) : lodgings.length === 0 ? (
-              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-[13px] leading-[1.5] text-ink-3">
+              <p className="rounded-lg border border-line bg-surface-2 px-3 py-4 text-center text-sm leading-[1.5] text-ink-3">
                 尚無住宿。點「新增住宿」輸入飯店與入住/退房日期，系統會自動在對應日期的頭尾放入飯店。
               </p>
             ) : (
@@ -914,7 +927,7 @@ export default function DocsTab() {
               </div>
             )}
             {byTab.length > 0 && (
-              <h3 className="mb-2 mt-5 text-[15px] font-bold">訂房單與其他文件</h3>
+              <h3 className="mb-2 mt-5 text-base font-bold">訂房單與其他文件</h3>
             )}
           </div>
         )}
@@ -926,8 +939,8 @@ export default function DocsTab() {
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary-soft text-primary-deep">
               <Icon name={DOC_TABS.find((t) => t.k === tab)?.ico ?? 'doc'} size={34} />
             </div>
-            <h3 className="mt-2 text-[17px] font-bold">這個分類還沒有文件</h3>
-            <p className="text-[14px] leading-[1.5] text-ink-3">
+            <h3 className="mt-2 text-lg font-bold">這個分類還沒有文件</h3>
+            <p className="text-base leading-[1.5] text-ink-3">
               上傳機票、訂房單或證件影本，
               <br />
               出國時一鍵就能找到。
@@ -979,7 +992,7 @@ export default function DocsTab() {
             <>
               <div className="absolute inset-0 z-20" onClick={() => setAddMenuOpen(false)} aria-hidden="true" />
               <div
-                className="absolute bottom-[92px] right-5 z-30 w-[180px] overflow-hidden rounded-[14px] bg-surface shadow-3"
+                className="absolute bottom-[92px] right-5 z-30 w-[180px] overflow-hidden rounded-md bg-surface shadow-3"
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setAddMenuOpen(false)
                 }}
@@ -998,7 +1011,7 @@ export default function DocsTab() {
                       setAddMenuOpen(false)
                       setUploadOpen(o.mode)
                     }}
-                    className={`flex w-full items-center gap-[10px] px-[14px] py-[13px] text-left text-[14px] font-bold text-ink-2 active:bg-surface-2 ${
+                    className={`flex w-full items-center gap-[10px] px-[14px] py-[13px] text-left text-base font-bold text-ink-2 active:bg-surface-2 ${
                       i === 0 ? 'border-b border-line' : ''
                     }`}
                   >

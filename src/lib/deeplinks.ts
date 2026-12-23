@@ -36,8 +36,14 @@ export function grabUrl(): string {
   return 'https://www.grab.com/'
 }
 
+// Google 地圖路線：從目前位置出發，交通方式由使用者在 Google 地圖裡選。
+export function googleMapsDirectionsUrl(lat: number, lng: number, placeId?: string | null): string {
+  const pid = placeId ? `&destination_place_id=${placeId}` : ''
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}${pid}`
+}
+
 // Google 地圖：以座標開啟（有 place_id 則精準對到該地點，避免大型場所導到形心）。
-// 詳情頁、書籤詳情、地圖小卡的「在 Google 地圖開啟」共用此格式，單點維護。
+// 詳情頁、書籤詳情、地圖小卡的「Google 地圖」共用此格式，單點維護。
 export function googleMapsPlaceUrl(lat: number, lng: number, placeId?: string | null): string {
   const base = 'https://www.google.com/maps/search/?api=1'
   const q = `&query=${lat},${lng}`

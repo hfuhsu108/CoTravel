@@ -68,3 +68,13 @@ export async function getSnapshot(tripId: string): Promise<ItinerarySnapshot | n
   const result = await tx<ItinerarySnapshot | undefined>('readonly', (s) => s.get(tripId))
   return result ?? null
 }
+
+// 已不是這趟成員時清掉這一份
+export function removeSnapshot(tripId: string): Promise<void> {
+  return tx('readwrite', (s) => s.delete(tripId)).then(() => undefined)
+}
+
+// 登出或換帳號時整批清掉行程快照
+export function clearSnapshots(): Promise<void> {
+  return tx('readwrite', (s) => s.clear()).then(() => undefined)
+}

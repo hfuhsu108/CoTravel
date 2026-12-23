@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { setPendingInvite } from '../lib/pendingInvite'
 import { errMessage } from '../lib/errMessage'
@@ -98,7 +98,7 @@ export default function Login() {
 
         <div className="flex animate-fadeup flex-col items-center text-center">
           <Logo size={76} />
-          <h1 className="mt-6 text-[31px] font-bold tracking-[-0.02em]">同行</h1>
+          <h1 className="mt-6 text-2xl font-bold tracking-[-0.02em]">同行</h1>
           <p className="mt-[10px] max-w-[240px] text-base leading-[1.5] text-ink-2">
             兩人一起，把行程排好。
             <br />
@@ -127,7 +127,7 @@ export default function Login() {
             >
               <Icon name="mail" size={19} /> 使用 Email 登入
             </Button>
-            <div className="my-[6px] text-center text-[13px] text-ink-3">— 第一次使用 —</div>
+            <div className="my-[6px] text-center text-sm text-ink-3">— 第一次使用 —</div>
             <div className="flex gap-[10px]">
               <button
                 type="button"
@@ -175,14 +175,14 @@ export default function Login() {
                 className={inputClassName}
               />
             </Field>
-            {info && <p className="mb-2 text-[13px] text-ok-ink">{info}</p>}
-            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
+            {info && <p className="mb-2 text-sm text-ok-ink">{info}</p>}
+            {err && <p className="mb-2 text-sm text-danger-ink">{err}</p>}
             <Button type="submit" variant="primary" block disabled={busy}>
               {authMode === 'signin' ? '登入' : '註冊並登入'}
             </Button>
             <button
               type="button"
-              className="mt-3 w-full text-center text-[13px] text-ink-3"
+              className="mt-3 w-full text-center text-sm text-ink-3"
               onClick={() => {
                 setAuthMode((m) => (m === 'signin' ? 'signup' : 'signin'))
                 setErr(null)
@@ -203,7 +203,7 @@ export default function Login() {
             <p className="mb-4 text-sm leading-[1.5] text-ink-2">
               登入後建立你們的第一趟旅程，系統會給你一組邀請碼；把它分享給旅伴，對方輸入就能一起編行程。
             </p>
-            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
+            {err && <p className="mb-2 text-sm text-danger-ink">{err}</p>}
             <Button variant="primary" block disabled={busy} onClick={handleGoogle}>
               <span className="flex" style={{ color: '#fff' }}>
                 <Icon name="google" size={18} fill />
@@ -239,7 +239,7 @@ export default function Login() {
                 className={`${inputClassName} text-center font-round font-bold uppercase tracking-[0.3em]`}
               />
             </Field>
-            {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
+            {err && <p className="mb-2 text-sm text-danger-ink">{err}</p>}
             <Button variant="primary" block disabled={busy} onClick={handleJoinWithGoogle}>
               <span className="flex" style={{ color: '#fff' }}>
                 <Icon name="google" size={18} fill />
@@ -255,10 +255,19 @@ export default function Login() {
           </div>
         )}
 
-        {mode === null && err && <p className="mt-3 text-center text-[13px] text-danger-ink">{err}</p>}
+        {mode === null && err && <p className="mt-3 text-center text-sm text-danger-ink">{err}</p>}
 
         <div className="min-h-[30px] flex-1" />
-        <p className="my-4 mb-[30px] text-center text-xs text-ink-3">登入即表示同意服務條款與隱私權政策</p>
+        <p className="mb-[20px] mt-2 text-center text-xs text-ink-2">
+          登入即表示同意
+          <Link to="/terms" className="inline-block px-1 py-[10px] font-bold text-primary-deep underline underline-offset-2">
+            服務條款
+          </Link>
+          與
+          <Link to="/privacy" className="inline-block px-1 py-[10px] font-bold text-primary-deep underline underline-offset-2">
+            隱私權政策
+          </Link>
+        </p>
       </div>
     </div>
   )

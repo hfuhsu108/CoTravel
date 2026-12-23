@@ -8,7 +8,7 @@ import { logActivity } from '../../lib/activity'
 import { tzForCoords, tzLabel, tzOffsetDiffLabel, spanMinutes, formatDurationZh } from '../../lib/time'
 import { addDays, formatDateParen } from '../../lib/date'
 import { env } from '../../lib/env'
-import { errMessage } from '../../lib/errMessage'
+import { errMessage, rawMessage } from '../../lib/errMessage'
 import type { BookingRef, Transport, TripMemberWithProfile, TripPerson } from '../../lib/types'
 import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
@@ -307,11 +307,10 @@ export default function FlightFormSheet({
       onSaved(cacheFailed)
       onClose()
     } catch (e) {
-      const msg = errMessage(e)
       setError(
-        /booking_refs/.test(msg)
+        /booking_refs/.test(rawMessage(e))
           ? '資料庫還沒有「訂位代號」欄位：請先在 Supabase 執行 schema.sql 第 12 節，再儲存。'
-          : msg,
+          : errMessage(e),
       )
       setBusy(false)
     }
@@ -426,7 +425,7 @@ export default function FlightFormSheet({
             />
 
             {(flightMin != null || diffLabel) && (
-              <div className="mb-[15px] flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-primary-soft px-[14px] py-[11px] text-[13px] font-bold text-primary-deep">
+              <div className="mb-[15px] flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-primary-soft px-[14px] py-[11px] text-sm font-bold text-primary-deep">
                 {flightMin != null && (
                   <span className="flex items-center gap-[6px]">
                     <Icon name="clock" size={14} /> 飛行 {formatDurationZh(flightMin)}
@@ -437,13 +436,13 @@ export default function FlightFormSheet({
             )}
 
             {negativeSpan && (
-              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[11px] text-[13px] font-bold text-warn-ink">
+              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[11px] text-sm font-bold text-warn-ink">
                 抵達時間早於出發時間（已按兩地時區換算），請確認日期與時間
               </div>
             )}
 
             <div className="mb-[15px] flex flex-col gap-[7px]">
-              <div className="text-[13px] font-bold text-ink-2">訂位代號（選填，線上報到用）</div>
+              <div className="text-sm font-bold text-ink-2">訂位代號（選填，線上報到用）</div>
               <BookingRefsEditor
                 value={refs}
                 onChange={setRefs}
@@ -464,7 +463,7 @@ export default function FlightFormSheet({
             </Field>
 
             <Field label="機票檔（選填）">
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface-2 px-[14px] py-[12px] text-[13.5px] text-ink-3 active:scale-[0.99]">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface-2 px-[14px] py-[12px] text-sm text-ink-3 active:scale-[0.99]">
                 <Icon name={ticketFile ? 'check' : 'upload'} size={18} />
                 <span className="break-all">{ticketFile ? ticketFile.name : '上傳機票（PDF / 圖片）'}</span>
                 <input
@@ -481,14 +480,14 @@ export default function FlightFormSheet({
                 type="button"
                 disabled={busy}
                 onClick={handleDelete}
-                className="mb-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] border border-line text-[14px] font-bold text-danger-ink active:scale-[0.99] disabled:opacity-50"
+                className="mb-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-line text-base font-bold text-danger-ink active:scale-[0.99] disabled:opacity-50"
               >
                 <Icon name="trash" size={15} /> 刪除這個航班
               </button>
             )}
           </div>
 
-          {error && <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>}
+          {error && <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>}
 
           <div className="pt-3">
             <Button variant="primary" block disabled={!canSubmit} onClick={handleSubmit}>
@@ -554,7 +553,7 @@ function EndBlock({
 }) {
   return (
     <div className="mb-[15px] flex min-w-0 flex-col gap-[7px]">
-      <div className="text-[13px] font-bold text-ink-2">{title}</div>
+      <div className="text-sm font-bold text-ink-2">{title}</div>
       <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2">
         <PickerTrigger
           icon="calendar"
@@ -575,7 +574,7 @@ function EndBlock({
       </div>
       {openDate && calendar}
       {openTime && clock}
-      {hint && <p className="text-[12.5px] font-semibold text-primary-deep">{hint}</p>}
+      {hint && <p className="text-sm font-semibold text-primary-deep">{hint}</p>}
       <div className="flex min-w-0 items-center gap-2">
         <input
           value={terminal}
@@ -585,7 +584,7 @@ function EndBlock({
           className={`${inputClassName} min-w-0 py-[11px]`}
         />
       </div>
-      {tzText && <p className="text-[11.5px] text-ink-3">{tzText}</p>}
+      {tzText && <p className="text-xs text-ink-3">{tzText}</p>}
     </div>
   )
 }
@@ -596,7 +595,7 @@ function AirportField({ airport, disabled, onPick }: { airport: PickedPlace | nu
       type="button"
       disabled={disabled}
       onClick={onPick}
-      className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-[14px] outline-none active:scale-[0.99] disabled:opacity-70 disabled:active:scale-100"
+      className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-base outline-none active:scale-[0.99] disabled:opacity-70 disabled:active:scale-100"
     >
       <Icon name="plane" size={16} className="flex-none text-primary" />
       <span className={`min-w-0 flex-1 truncate ${airport ? 'font-semibold text-ink' : 'text-ink-3'}`}>

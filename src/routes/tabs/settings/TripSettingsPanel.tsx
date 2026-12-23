@@ -6,11 +6,13 @@ import { deleteTrip, getTripWithMembers, leaveTrip } from '../../../lib/api'
 import { saveTripWithDaySync } from '../../../lib/tripDates'
 import { env } from '../../../lib/env'
 import { errMessage } from '../../../lib/errMessage'
+import { useTripRealtime } from '../../../lib/tripRealtime'
 import { useUnsavedGuard } from '../../../lib/unsavedGuard'
 import type { TripWithMembers } from '../../../lib/types'
 import Field, { inputClassName } from '../../../components/ui/Field'
 import Button from '../../../components/ui/Button'
 import Icon from '../../../components/Icon'
+import TripDatesField from '../../../components/ui/TripDatesField'
 import InviteCodeCard from '../../../components/InviteCodeCard'
 import PlaceSearch, { type PickedPlace } from '../../../components/map/PlaceSearch'
 
@@ -21,6 +23,7 @@ export default function TripSettingsPanel() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const meId = user?.id ?? ''
+  const { trip: liveTrip, bumpLocal, reloadPeople } = useTripRealtime()
 
   const [trip, setTrip] = useState<TripWithMembers | null>(null)
   const [loading, setLoading] = useState(true)
@@ -53,6 +56,24 @@ export default function TripSettingsPanel() {
       end !== (trip.end_date ?? ''))
   useUnsavedGuard(dirty)
 
+  function fill(t: TripWithMembers) {
+    setTrip(t)
+    setName(t.name)
+    setDestination(t.destination ?? '')
+    setDestLat(t.dest_lat)
+    setDestLng(t.dest_lng)
+    setDestPlaceId(t.dest_place_id)
+    setStart(t.start_date ?? '')
+    setEnd(t.end_date ?? '')
+  }
+
+  // 建立者改了日期，旅伴停在這頁也要跟著變；自己正在編輯時不可蓋掉輸入中的內容
+  useEffect(() => {
+    if (liveTrip && trip && !dirty && !busy) fill(liveTrip)
+    // 只在同步到新資料時套用，不因輸入而重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveTrip])
+
   useEffect(() => {
     let active = true
     setLoading(true)
@@ -63,14 +84,7 @@ export default function TripSettingsPanel() {
           setError('找不到這趟旅程')
           return
         }
-        setTrip(t)
-        setName(t.name)
-        setDestination(t.destination ?? '')
-        setDestLat(t.dest_lat)
-        setDestLng(t.dest_lng)
-        setDestPlaceId(t.dest_place_id)
-        setStart(t.start_date ?? '')
-        setEnd(t.end_date ?? '')
+        fill(t)
       })
       .catch((e) => active && setError(errMessage(e)))
       .finally(() => active && setLoading(false))
@@ -111,6 +125,9 @@ export default function TripSettingsPanel() {
       )
       if (!result) return // 縮短天數的確認被取消，不做任何變更
       setTrip((cur) => (cur ? { ...cur, ...result.trip } : cur))
+      // 地圖、文件頁保留在背景，頂列也顯示旅程名與日期：存好立刻叫它們重讀
+      void reloadPeople()
+      bumpLocal(['days'])
       setSaved(true)
       setDateHint(
         result.synced
@@ -150,11 +167,11 @@ export default function TripSettingsPanel() {
   }
 
   if (loading) {
-    return <div className="py-10 text-center text-[13px] text-ink-3">載入中…</div>
+    return <div className="py-10 text-center text-sm text-ink-3">載入中…</div>
   }
   if (!trip) {
     return (
-      <div className="rounded-lg border border-line bg-surface-2 px-3 py-6 text-center text-[13px] text-ink-3">
+      <div className="rounded-lg border border-line bg-surface-2 px-3 py-6 text-center text-sm text-ink-3">
         {error ?? '找不到這趟旅程'}
       </div>
     )
@@ -163,7 +180,7 @@ export default function TripSettingsPanel() {
   return (
     <>
       {error && (
-        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>
+        <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>
       )}
 
       <Field label="旅程名稱">
@@ -208,39 +225,18 @@ export default function TripSettingsPanel() {
         )}
       </Field>
 
-      {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
-      <div className="flex flex-col gap-3 min-[390px]:flex-row">
-        <div className="min-w-0 flex-1">
-          <Field label="出發日">
-            <input
-              type="date"
-              value={start}
-              disabled={!isOwner || busy}
-              onChange={(e) => {
-                setStart(e.target.value)
-                setSaved(false)
-              }}
-              className={inputClassName}
-            />
-          </Field>
-        </div>
-        <div className="flex-1">
-          <Field label="結束日">
-            <input
-              type="date"
-              value={end}
-              disabled={!isOwner || busy}
-              onChange={(e) => {
-                setEnd(e.target.value)
-                setSaved(false)
-              }}
-              className={inputClassName}
-            />
-          </Field>
-        </div>
-      </div>
+      <TripDatesField
+        start={start}
+        end={end}
+        disabled={!isOwner || busy}
+        onChange={(s, e) => {
+          setStart(s)
+          setEnd(e)
+          setSaved(false)
+        }}
+      />
 
-      {dateWarning && <p className="mb-2 text-[13px] text-warn">{dateWarning}</p>}
+      {dateWarning && <p className="mb-2 text-sm text-warn">{dateWarning}</p>}
 
       {isOwner && (
         <Button variant="primary" block disabled={busy} onClick={handleSave}>
@@ -248,18 +244,18 @@ export default function TripSettingsPanel() {
         </Button>
       )}
       {dateHint && (
-        <p className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-[12.5px] leading-[1.6] text-ink-2">
+        <p className="mt-2 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.6] text-ink-2">
           <Icon name="info" size={13} className="mr-1 inline-block" />
           {dateHint}
         </p>
       )}
       {!isOwner && (
-        <p className="mb-1 text-[12.5px] text-ink-3">只有建立者能修改旅程資料；你可以查看並使用邀請碼。</p>
+        <p className="mb-1 text-sm text-ink-3">只有建立者能修改旅程資料；你可以查看並使用邀請碼。</p>
       )}
 
       {/* 邀請碼 */}
       <div className="mb-2 mt-6">
-        <h2 className="mb-2 text-[15px] font-bold">邀請旅伴</h2>
+        <h2 className="mb-2 text-base font-bold">邀請旅伴</h2>
         <InviteCodeCard code={trip.invite_code} />
       </div>
 
@@ -272,18 +268,17 @@ export default function TripSettingsPanel() {
           </Button>
         ) : (
           <div className="rounded-lg border border-line bg-[#fff5f6] p-4">
-            <p className="mb-3 text-[13px] leading-[1.6] text-ink-2">
+            <p className="mb-3 text-sm leading-[1.6] text-ink-2">
               {isOwner
                 ? '這會永久刪除整趟旅程的每日行程、地圖項目、交通、文件與清單，且無法復原。旅伴也將失去存取。'
                 : '退出後你將無法再存取這趟旅程，需要重新用邀請碼加入。'}
             </p>
             <div className="flex flex-col gap-2">
               <Button
-                variant="dark"
+                variant="danger"
                 block
                 disabled={busy}
                 onClick={isOwner ? handleDelete : handleLeave}
-                className="!bg-danger"
               >
                 <Icon name={isOwner ? 'trash' : 'leave'} size={18} />
                 {busy ? '處理中…' : isOwner ? '確定刪除' : '確定退出'}

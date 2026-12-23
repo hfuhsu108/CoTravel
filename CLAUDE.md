@@ -22,7 +22,7 @@
 
 - **前端**：React + Vite + TypeScript；PWA（vite-plugin-pwa）。
 - **狀態/資料**：Supabase JS SDK（`@supabase/supabase-js`），即時同步用 Supabase Realtime。
-- **地圖**：Google Maps JavaScript API（`@vis.gl/react-google-maps` 或 `@react-google-maps/api`），路線用 Directions Service。
+- **地圖**：Google Maps JavaScript API（`@vis.gl/react-google-maps`），路線用 Directions Service。
 - **樣式**：Tailwind CSS；視覺以 prototype 的設計為準。
 - **檔案儲存抽象**：所有檔案存取**必須**透過 `src/lib/storage/` 的抽象介面，**不可**在元件裡直接呼叫 Supabase Storage——這是為了未來無痛換成 Cloudflare R2（見 `docs/02`）。
 

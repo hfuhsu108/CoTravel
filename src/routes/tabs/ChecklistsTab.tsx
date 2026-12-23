@@ -19,11 +19,20 @@ import EmptyState from '../../components/ui/EmptyState'
 import TripHeader from '../../components/TripHeader'
 import { recall, remember } from '../../lib/tabMemory'
 import { useTabActive } from '../../lib/tabActive'
+import { useBackLayer } from '../../lib/backLayers'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
 import ChecklistCard from '../../components/checklists/ChecklistCard'
 import { getDraft } from '../../lib/drafts'
+import { isUncreated, keepUncreated } from '../../lib/checklistPending'
+import { useOnline } from '../../lib/useOnline'
+import { formatSyncTime } from '../../lib/date'
+import { getChecklistsSnapshot, saveChecklistsSnapshot } from '../../lib/offline/checklistsCache'
+import ChecklistReadOnly from '../../components/checklists/ChecklistReadOnly'
 import UndoBar from '../../components/ui/UndoBar'
+
+// 顯示離線副本期間，隔多久自動再試一次連線（連著 Wi-Fi 卻沒網路時不會有 online 事件）
+const RETRY_EVERY_MS = 20_000
 
 // 清單分頁（Google Keep 式的共編便利貼）：兩欄瀑布流卡片、可上色、可釘選置頂、可封存。
 // 通知策略：新增/刪除/封存即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
@@ -40,6 +49,9 @@ export default function ChecklistsTab() {
   // 是否至少成功載入過一次：初載失敗時不可顯示「還沒有清單」，會被誤會成資料被清空
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 讀不到線上資料、改用離線副本顯示（只能看）。值＝副本的儲存時間
+  const [snapshotAt, setSnapshotAt] = useState<string | null>(null)
+  const online = useOnline()
   const [undoArchive, setUndoArchive] = useState<Checklist | null>(null)
   const dismissUndoArchive = useCallback(() => setUndoArchive(null), [])
   // 記住開著的那份：已被刪掉時 openList 會是 null，自然回到卡片牆
@@ -53,12 +65,23 @@ export default function ChecklistsTab() {
     try {
       const [ls, its] = await Promise.all([listChecklists(tripId), listAllChecklistItems(tripId)])
       setLists(ls)
-      setItems(its)
+      setItems((prev) => keepUncreated(its, prev))
       setLoaded(true)
+      setSnapshotAt(null)
       setError(null)
     } catch (e) {
-      if (!silent) setError(errMessage(e))
-      else console.warn('[checklists] 即時刷新失敗', e)
+      if (!silent) {
+        const snap = await getChecklistsSnapshot(tripId).catch((cacheErr) => {
+          console.warn('[checklists] 讀取離線清單失敗', cacheErr)
+          return null
+        })
+        if (snap) {
+          setLists(snap.lists)
+          setItems(snap.items)
+          setSnapshotAt(snap.cachedAt)
+          setLoaded(true)
+        } else setError(errMessage(e))
+      } else console.warn('[checklists] 即時刷新失敗', e)
     } finally {
       if (!silent) setLoading(false)
     }
@@ -66,7 +89,35 @@ export default function ChecklistsTab() {
 
   useEffect(() => {
     void loadAll()
-  }, [tripId])
+    // meId：網路不穩時先以離線身分進來，登入狀態恢復後要重抓
+  }, [tripId, meId])
+
+  // 線上資料一有變動就更新離線副本（打字連續變動，停手 1 秒才寫）。只在本機的未建立列不算
+  useEffect(() => {
+    if (!loaded || snapshotAt !== null) return
+    const t = window.setTimeout(() => {
+      saveChecklistsSnapshot(tripId, {
+        lists,
+        items: items.filter((i) => !isUncreated(i.id)),
+        cachedAt: new Date().toISOString(),
+      }).catch((e) => console.warn('[checklists] 離線清單寫入失敗', e))
+    }, 1000)
+    return () => window.clearTimeout(t)
+  }, [loaded, snapshotAt, tripId, lists, items])
+
+  useEffect(() => {
+    if (snapshotAt === null || !online) return
+    const t = window.setInterval(() => void loadAll(true), RETRY_EVERY_MS)
+    return () => window.clearInterval(t)
+  }, [snapshotAt, online, tripId])
+
+  // 恢復連線的當下立刻重讀，不等下一次重試
+  const wasOnlineRef = useRef(online)
+  useEffect(() => {
+    const cameBack = online && !wasOnlineRef.current
+    wasOnlineRef.current = online
+    if (cameBack) void loadAll(true)
+  }, [online, tripId])
 
   // Realtime：兩表任一變更 → 靜默 refetch（事件只當訊號，不讀 payload）
   const tick = ticks.checklists + ticks.checklist_items
@@ -109,6 +160,7 @@ export default function ChecklistsTab() {
 
   // 切到別的分頁：分頁保留在背景不卸載，上面的卸載清理不會跑；照「按返回」同一套清掉沒填東西的新清單
   const tabActive = useTabActive()
+  useBackLayer(tabActive && viewArchived && !openList, () => setViewArchived(false))
   const handleBackRef = useRef<(list: Checklist, listItems: ChecklistItem[]) => Promise<void>>(async () => {})
   useEffect(() => {
     if (tabActive) return
@@ -236,7 +288,7 @@ export default function ChecklistsTab() {
   if (!loaded) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-[14px] leading-[1.7] text-danger-ink">
+        <p className="text-base leading-[1.7] text-danger-ink">
           清單載入失敗{error ? `：${error}` : ''}
           <br />
           原有資料沒有被刪除。
@@ -244,10 +296,19 @@ export default function ChecklistsTab() {
         <button
           type="button"
           onClick={() => void loadAll()}
-          className="rounded-[12px] bg-primary px-4 py-[9px] text-[14px] font-bold text-white"
+          className="rounded-md bg-primary px-4 py-[9px] text-base font-bold text-white"
         >
           重試
         </button>
+      </div>
+    )
+  }
+
+  const readOnly = snapshotAt !== null
+  if (openList && readOnly) {
+    return (
+      <div className="h-full lg:mx-auto lg:w-full lg:max-w-[720px]">
+        <ChecklistReadOnly list={openList} items={itemsByList.get(openList.id) ?? []} onBack={() => setOpenId(null)} />
       </div>
     )
   }
@@ -290,6 +351,7 @@ export default function ChecklistsTab() {
     )
   }
 
+  const onPin = readOnly ? undefined : handleTogglePin
   const visible = lists.filter((l) => l.is_archived === viewArchived)
   const pinned = visible.filter((l) => l.is_pinned)
   const others = visible.filter((l) => !l.is_pinned)
@@ -308,12 +370,12 @@ export default function ChecklistsTab() {
               type="button"
               onClick={() => setViewArchived(false)}
               aria-label="返回清單"
-              className="-ml-2 flex h-9 w-9 flex-none items-center justify-center rounded-[12px] text-ink-2 active:bg-surface-2"
+              className="tap -ml-2 flex h-9 w-9 flex-none items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
             >
               <Icon name="back" size={19} />
             </button>
           )}
-          <h1 className="truncate text-[26px] font-bold tracking-[-0.02em]">
+          <h1 className="truncate text-2xl font-bold tracking-[-0.02em]">
             {viewArchived ? '已封存' : '清單'}
           </h1>
         </div>
@@ -323,7 +385,7 @@ export default function ChecklistsTab() {
               type="button"
               onClick={() => setViewArchived(true)}
               aria-label="已封存的清單"
-              className="mr-1 flex h-9 w-9 items-center justify-center rounded-[12px] text-ink-2 active:bg-surface-2"
+              className="tap mr-1 flex h-9 w-9 items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
             >
               <Icon name="archive" size={17} />
             </button>
@@ -332,20 +394,37 @@ export default function ChecklistsTab() {
       </div>
 
       {error && (
-        <div className="flex-none px-4 pb-2 text-center text-[13px] text-danger-ink">{error}</div>
+        <div className="flex-none px-4 pb-2 text-center text-sm text-danger-ink">{error}</div>
+      )}
+
+      {readOnly && (
+        <div
+          role="status"
+          className="mx-4 mb-[10px] flex flex-none items-center gap-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-bold text-warn-ink"
+        >
+          <Icon name="cloudoff" size={14} className="flex-none" />
+          <span className="min-w-0 flex-1 leading-[1.5]">
+            {online ? '網路連不上' : '離線中'}，顯示 {formatSyncTime(snapshotAt)} 存下的清單（只能看）
+          </span>
+          {online && (
+            <button type="button" onClick={() => void loadAll(true)} className="min-h-[36px] flex-none underline underline-offset-2">
+              重試
+            </button>
+          )}
+        </div>
       )}
 
       {/* pb 留出 FAB 的高度，最後一張卡才不會被圓鈕蓋住（同文件匣） */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-[2px]">
         {visible.length === 0 ? (
           viewArchived ? (
-            <div className="px-5 py-12 text-center text-[14px] leading-[1.7] text-ink-3">沒有封存的清單。</div>
+            <div className="px-5 py-12 text-center text-base leading-[1.7] text-ink-3">沒有封存的清單。</div>
           ) : (
             <EmptyState
               icon="checklist"
               title="還沒有清單"
               hint="行李、伴手禮，或任何你們要一起完成的事。"
-              action={{ label: '建立清單', icon: 'plus', onClick: () => void handleCreate() }}
+              action={readOnly ? undefined : { label: '建立清單', icon: 'plus', onClick: () => void handleCreate() }}
               className="py-12"
             />
           )
@@ -354,7 +433,7 @@ export default function ChecklistsTab() {
             lists={visible}
             itemsByList={itemsByList}
             onOpen={setOpenId}
-            onTogglePin={handleTogglePin}
+            onTogglePin={onPin}
           />
         ) : (
           <>
@@ -365,7 +444,7 @@ export default function ChecklistsTab() {
                   lists={pinned}
                   itemsByList={itemsByList}
                   onOpen={setOpenId}
-                  onTogglePin={handleTogglePin}
+                  onTogglePin={onPin}
                 />
               </>
             )}
@@ -376,7 +455,7 @@ export default function ChecklistsTab() {
                   lists={others}
                   itemsByList={itemsByList}
                   onOpen={setOpenId}
-                  onTogglePin={handleTogglePin}
+                  onTogglePin={onPin}
                 />
               </>
             )}
@@ -385,7 +464,7 @@ export default function ChecklistsTab() {
       </div>
 
       {/* 右下新增 FAB（同文件匣的上傳鈕）；封存檢視下不提供新增 */}
-      {!viewArchived && (
+      {!viewArchived && !readOnly && (
         <button
           type="button"
           onClick={() => void handleCreate()}
@@ -445,7 +524,7 @@ function isBlank(list: Checklist, listItems: ChecklistItem[]): boolean {
 function SectionLabel({ children, className = '' }: { children: string; className?: string }) {
   return (
     <div
-      className={`mb-2 px-1 font-round text-[11px] font-bold uppercase tracking-[0.14em] text-ink-3 ${className}`}
+      className={`mb-2 px-1 font-round text-xs font-bold uppercase tracking-[0.14em] text-ink-3 ${className}`}
     >
       {children}
     </div>
@@ -463,7 +542,7 @@ function CardGrid({
   lists: Checklist[]
   itemsByList: Map<string, ChecklistItem[]>
   onOpen: (id: string) => void
-  onTogglePin: (list: Checklist) => void
+  onTogglePin?: (list: Checklist) => void // 離線唯讀時不給
 }) {
   const cols: Checklist[][] = [[], []]
   lists.forEach((l, i) => cols[i % 2].push(l))
@@ -477,7 +556,7 @@ function CardGrid({
               list={l}
               items={itemsByList.get(l.id) ?? []}
               onOpen={() => onOpen(l.id)}
-              onTogglePin={() => onTogglePin(l)}
+              onTogglePin={onTogglePin && (() => onTogglePin(l))}
             />
           ))}
         </div>

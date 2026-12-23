@@ -75,14 +75,14 @@ export default function PushSettingRow({ last }: { last?: boolean }) {
   }`
   const body = (
     <>
-      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
         <Icon name="bell" size={20} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-[15px] font-bold ${state === 'on' ? 'text-primary-deep' : ''}`}>
+        <span className={`block text-base font-bold ${state === 'on' ? 'text-primary-deep' : ''}`}>
           推播通知
         </span>
-        <span className="block text-[12.5px] text-ink-3">{busy ? '設定中…' : SUBTITLE[state]}</span>
+        <span className="block text-sm text-ink-3">{busy ? '設定中…' : SUBTITLE[state]}</span>
       </span>
     </>
   )
@@ -108,7 +108,7 @@ export default function PushSettingRow({ last }: { last?: boolean }) {
               className="flex w-full items-center gap-2 border-t border-line px-[14px] py-[11px] text-left active:bg-surface-2"
             >
               <Icon name="info" size={15} className="flex-none text-ink-3" />
-              <span className="flex-1 text-[12.5px] text-ink-3">
+              <span className="flex-1 text-sm text-ink-3">
                 關螢幕收不到通知？點此把電池設為不受限制
               </span>
               <Icon name="chevR" size={15} className="flex-none text-ink-4" />

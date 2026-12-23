@@ -62,8 +62,8 @@ export default function AddAreaSheet({ onClose, onConfirm }: AddAreaSheetProps) 
                   key={s}
                   type="button"
                   onClick={() => setSlot(on ? null : s)}
-                  className={`flex-1 rounded-[12px] py-[10px] text-[14px] font-bold transition-colors ${
-                    on ? 'bg-primary text-white' : 'bg-surface-2 text-ink-2 border border-line-strong'
+                  className={`flex-1 rounded-md py-[10px] text-base font-bold transition-colors ${
+                    on ? 'bg-primary-soft text-primary-deep ring-1 ring-inset ring-primary-deep' : 'bg-surface-2 text-ink-2 border border-line-strong'
                   }`}
                 >
                   {s}
@@ -85,7 +85,7 @@ export default function AddAreaSheet({ onClose, onConfirm }: AddAreaSheetProps) 
           />
         </Field>
 
-        {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
+        {err && <p className="mb-2 text-sm text-danger-ink">{err}</p>}
 
         <Button variant="primary" block disabled={busy} onClick={handleConfirm}>
           <Icon name="area" size={18} /> {busy ? '建立中…' : '建立區域'}

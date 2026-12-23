@@ -3,6 +3,7 @@ import { APIProvider } from '@vis.gl/react-google-maps'
 import Sheet, { confirmDiscard, SheetCloseButton } from './ui/Sheet'
 import Button from './ui/Button'
 import Field, { inputClassName } from './ui/Field'
+import TripDatesField from './ui/TripDatesField'
 import Icon from './Icon'
 import InviteCodeCard from './InviteCodeCard'
 import PlaceSearch, { type PickedPlace } from './map/PlaceSearch'
@@ -138,46 +139,31 @@ export default function TripFormSheet({ mode, trip, onClose, onSaved }: TripForm
                   />
                 )}
                 {hasMaps && destLat != null && (
-                  <span className="mt-[6px] inline-flex items-center gap-1 text-[12px] text-ink-3">
+                  <span className="mt-[6px] inline-flex items-center gap-1 text-xs text-ink-3">
                     <Icon name="pin" size={13} className="text-ok" /> 已標定座標，地圖會以此為預設範圍
                   </span>
                 )}
               </Field>
 
-              {/* <390px 兩欄放不下原生日期欄（會水平溢出）→ 改上下排 */}
-              <div className="flex flex-col gap-3 min-[390px]:flex-row">
-                <div className="min-w-0 flex-1">
-                  <Field label="出發日">
-                    <input
-                      type="date"
-                      value={start}
-                      onChange={(e) => setStart(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </Field>
-                </div>
-                <div className="flex-1">
-                  <Field label="結束日">
-                    <input
-                      type="date"
-                      value={end}
-                      onChange={(e) => setEnd(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </Field>
-                </div>
-              </div>
+              <TripDatesField
+                start={start}
+                end={end}
+                onChange={(s, e) => {
+                  setStart(s)
+                  setEnd(e)
+                }}
+              />
 
               {mode === 'create' && (
                 <Field label="邀請旅伴">
-                  <div className="rounded-[13px] border-[1.5px] border-line-strong px-3 py-[10px] text-[13px] leading-[1.5] text-ink-2">
+                  <div className="rounded-md border-[1.5px] border-line-strong px-3 py-[10px] text-sm leading-[1.5] text-ink-2">
                     建立後會產生一組 6 碼邀請碼，分享給旅伴，對方在「用邀請碼加入」輸入即可一起編（限兩人）。
                   </div>
                 </Field>
               )}
 
-              {dateWarning && <p className="mb-2 text-[13px] text-warn">{dateWarning}</p>}
-              {err && <p className="mb-2 text-[13px] text-danger-ink">{err}</p>}
+              {dateWarning && <p className="mb-2 text-sm text-warn">{dateWarning}</p>}
+              {err && <p className="mb-2 text-sm text-danger-ink">{err}</p>}
             </div>
             <div className="px-[22px] pb-[34px] pt-2">
               <Button variant="primary" block disabled={busy} onClick={handleSubmit}>

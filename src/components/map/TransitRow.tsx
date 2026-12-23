@@ -1,7 +1,9 @@
 import type { Transport } from '../../lib/types'
 import { formatMin } from '../../lib/schedule'
 import Icon from '../Icon'
-import { modeWord, transportIcon, transportLabel } from './transitMeta'
+import { formatDurationZh } from '../../lib/time'
+import { daysBetween } from '../../lib/date'
+import { modeWord, transportIcon, transportLabel, transportMinutes } from './transitMeta'
 
 interface TransitRowProps {
   transport: Transport | null // null = 尚未設定這段交通
@@ -11,16 +13,32 @@ interface TransitRowProps {
   onClick?: () => void
 }
 
+function FlightTimes({ transport: t }: { transport: Transport }) {
+  const dep = t.depart_local
+  const arr = t.arrive_local
+  if (!dep && !arr) return null
+  const shift = dep && arr ? daysBetween(dep.slice(0, 10), arr.slice(0, 10)) : 0
+  return (
+    <span className="num text-sm font-bold text-ink">
+      {[dep ? `${dep.slice(11, 16)} 起飛` : null, arr ? `${arr.slice(11, 16)} 抵達${shift > 0 ? `（+${shift} 天）` : ''}` : null]
+        .filter(Boolean)
+        .join(' → ')}
+    </span>
+  )
+}
+
 // 相鄰兩項目間的交通列（畫面 2，對照設計稿 TransitRow）。
 // 左側虛線豎條銜接上下卡；已設定顯示模式＋時間，未設定顯示淡色「加交通」。
 export default function TransitRow({ transport, latestDeparture, onClick }: TransitRowProps) {
   const configured = transport !== null
-  const time = transport?.duration_min != null ? `${transport.duration_min} 分` : null
+  const minutes = transport ? transportMinutes(transport) : null
+  const time = minutes != null ? formatDurationZh(minutes) : null
   // 大眾運輸首行只寫方式，串起來的路線名移到次行；其他方式的標籤本身就短（航班編號、自訂名稱）
   const label = transport ? transportLabel(transport) : ''
   const word = transport ? modeWord(transport.mode) : ''
   const head = transport?.mode === 'transit' ? word : label
   const route = transport?.mode === 'transit' && label !== word ? label : null
+  const isFlight = transport?.mode === 'flight'
   const readOnly = !onClick
   if (readOnly && !configured) return null
   const Root = readOnly ? 'div' : 'button'
@@ -28,11 +46,11 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
   return (
     <Root
       {...(readOnly ? {} : { type: 'button' as const, onClick })}
-      className="relative ml-[19px] flex w-[calc(100%-19px)] items-center gap-[9px] bg-transparent px-3 py-[7px] text-left"
+      className="relative ml-[19px] flex w-[calc(100%-19px)] items-center gap-[30px] bg-transparent px-3 py-[7px] text-left"
     >
-      {/* 虛線豎條（銜接上下卡） */}
+      {/* 虛線豎條：對齊上下兩張卡的縮圖中心，從交通圖示後面穿過 */}
       <span
-        className="absolute -bottom-[6px] -top-[6px] left-[-19px] w-[2px]"
+        className="absolute -bottom-[6px] -top-[6px] left-[20px] w-[2px]"
         style={{
           backgroundImage: 'linear-gradient(var(--line-strong) 60%, transparent 0)',
           backgroundSize: '2px 8px',
@@ -40,40 +58,40 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
       />
       {configured ? (
         <>
-          <span className="flex flex-none text-ink-2">
+          <span className="relative flex w-[18px] flex-none justify-center bg-bg py-1 text-ink-2">
             <Icon name={transportIcon(transport)} size={18} />
           </span>
           {/* 兩行：首行放趕車要看的（方式、車程、起飛、最晚出發），路線名與票價放次行並允許換行。
               原本全塞一列不換行，多段轉乘時「最晚出發」在手機上被擠出可視範圍（Codex 2026-12-16） */}
           <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-            <span className="flex flex-wrap items-baseline gap-x-[6px] whitespace-nowrap">
-              <span className="text-[13px] font-semibold text-ink-2">{head}</span>
-              {/* 航班：收合列直接顯示起飛時間，不必展開（功能 6） */}
-              {transport.mode === 'flight' && transport.depart_local && (
-                <span className="num text-[13px] font-bold text-primary-deep">
-                  · 起飛 {transport.depart_local.slice(11, 16)}
-                </span>
-              )}
-              {time && <span className="num text-[13px] font-bold text-ink-2">· {time}</span>}
-              {latestDeparture != null && (
-                <span className="num text-[12px] font-bold text-warn-ink">
-                  · 最晚 {formatMin(latestDeparture)} 出發
+            <span className="flex flex-wrap items-baseline gap-x-2 whitespace-nowrap">
+              <span className="text-sm font-semibold text-ink-2">{head}</span>
+              {/* 航班：收合列直接看得到起飛與抵達，不必展開 */}
+              {isFlight && <FlightTimes transport={transport} />}
+              {time && !isFlight && <span className="num text-sm font-bold text-ink-2">{time}</span>}
+              {/* 航班的最晚出發就是起飛時間，再寫一次只會讓人以為有兩個時間 */}
+              {latestDeparture != null && !isFlight && (
+                <span className="num text-xs font-bold text-warn-ink">
+                  最晚 {formatMin(latestDeparture)} 出發
                 </span>
               )}
             </span>
-            {(route || transport.cost_text) && (
-              <span className="text-[12px] leading-[1.4] text-ink-3">
-                {[route, transport.cost_text].filter(Boolean).join(' · ')}
+            {(route || (isFlight && time) || transport.cost_text) && (
+              // 各段分開放：用「·」串接時，換行會讓點落單在行首
+              <span className="flex flex-wrap gap-x-2 text-xs leading-[1.4] text-ink-3">
+                {route && <span className="min-w-0 break-words">{route}</span>}
+                {isFlight && time && <span>{time}</span>}
+                {transport.cost_text && <span>{transport.cost_text}</span>}
               </span>
             )}
           </span>
         </>
       ) : (
         <>
-          <span className="flex text-ink-3">
+          <span className="relative flex w-[18px] flex-none justify-center bg-bg py-1 text-ink-3">
             <Icon name="plus" size={16} />
           </span>
-          <span className="text-[13px] font-semibold text-ink-3">加交通</span>
+          <span className="text-sm font-semibold text-ink-3">加交通</span>
         </>
       )}
       {!configured && <span className="flex-1" />}

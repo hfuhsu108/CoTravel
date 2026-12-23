@@ -89,6 +89,24 @@ export async function subscribeToPush(userId: string): Promise<boolean> {
   }
 }
 
+// 登出用：這台裝置不再收到前一個帳號的旅程提醒。
+// 先停瀏覽器端（之後發送會得到 410，伺服器自動清掉那筆），再刪資料庫那筆；刪不到也不影響停收。
+export async function stopPushOnDevice(userId: string): Promise<boolean> {
+  if (!isPushSupported()) return false
+  // ready 在沒有 Service Worker 的環境（本機開發）永遠不會完成，不可拿來等
+  const reg = await navigator.serviceWorker.getRegistration()
+  const sub = await reg?.pushManager.getSubscription()
+  if (!sub) return false
+  await sub.unsubscribe()
+  const { error } = await supabase
+    .from('push_subscriptions')
+    .delete()
+    .eq('user_id', userId)
+    .eq('endpoint', sub.endpoint)
+  if (error) console.warn('[push] 刪除推播訂閱紀錄失敗', error)
+  return true
+}
+
 export async function unsubscribeFromPush(userId: string): Promise<void> {
   try {
     const reg = await navigator.serviceWorker.ready

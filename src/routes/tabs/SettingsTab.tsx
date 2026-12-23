@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useBackLayer } from '../../lib/backLayers'
+import { useTabActive } from '../../lib/tabActive'
 import { DateTime } from 'luxon'
 import Icon, { type IconName } from '../../components/Icon'
 import TripHeader from '../../components/TripHeader'
@@ -47,14 +49,14 @@ function AboutRow({
   } ${onClick ? 'active:bg-surface-2' : ''}`
   const body = (
     <>
-      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+      <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
         <Icon name={icon} size={20} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-[15px] font-bold ${accent ? 'text-primary-deep' : ''}`}>
+        <span className={`block text-base font-bold ${accent ? 'text-primary-deep' : ''}`}>
           {label}
         </span>
-        <span className="block text-[12.5px] text-ink-3">{sub}</span>
+        <span className="block text-sm text-ink-3">{sub}</span>
       </span>
     </>
   )
@@ -75,6 +77,11 @@ function formatBuiltAt(iso: string): string {
 
 export default function SettingsTab() {
   const [section, setSection] = useState<Section>('menu')
+  // 內部返回不經路由，useBlocker 攔不到；要自己問同一個未存判斷
+  function backToMenu() {
+    if (confirmLeaveIfUnsaved()) setSection('menu')
+  }
+  useBackLayer(useTabActive() && section !== 'menu', backToMenu)
   const pwa = usePwa()
 
   if (section === 'menu') {
@@ -103,7 +110,7 @@ export default function SettingsTab() {
       <div className="flex h-full flex-col lg:mx-auto lg:w-full lg:max-w-[720px]">
         <div className="flex-none px-4 pb-2 pt-2">
           <TripHeader variant="page" />
-          <h1 className="text-[26px] font-bold tracking-[-0.02em]">設定</h1>
+          <h1 className="text-2xl font-bold tracking-[-0.02em]">設定</h1>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-2">
           <div className="overflow-hidden rounded-lg bg-surface shadow-1">
@@ -116,12 +123,12 @@ export default function SettingsTab() {
                   i < ROWS.length - 1 ? 'border-b border-line' : ''
                 }`}
               >
-                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-[12px] bg-primary-soft text-primary-deep">
+                <span className="flex h-10 w-10 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                   <Icon name={r.icon} size={20} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-bold">{r.label}</span>
-                  <span className="block text-[12.5px] text-ink-3">{r.sub}</span>
+                  <span className="block text-base font-bold">{r.label}</span>
+                  <span className="block text-sm text-ink-3">{r.sub}</span>
                 </span>
                 <Icon name="chevR" size={18} className="flex-none text-ink-4" />
               </button>
@@ -163,16 +170,13 @@ export default function SettingsTab() {
       <div className="flex flex-none items-center gap-2 px-3 pb-2 pt-1">
         <button
           type="button"
-          // 內部返回不經路由，useBlocker 攔不到；要自己問同一個未存判斷
-          onClick={() => {
-            if (confirmLeaveIfUnsaved()) setSection('menu')
-          }}
+          onClick={backToMenu}
           aria-label="返回設定"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 active:bg-surface-2"
+          className="tap flex h-9 w-9 items-center justify-center rounded-full text-ink-2 active:bg-surface-2"
         >
           <Icon name="back" size={20} />
         </button>
-        <h1 className="text-[20px] font-bold">{TITLES[section]}</h1>
+        <h1 className="text-xl font-bold">{TITLES[section]}</h1>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[110px] pt-1">
         {section === 'trip' && <TripSettingsPanel />}

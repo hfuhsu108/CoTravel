@@ -40,20 +40,20 @@ export default function TripHeader({ variant }: { variant: 'page' | 'floating' }
           onClick={() => setSwitcherOpen(true)}
           aria-haspopup="dialog"
           aria-label={`${trip?.name ?? '旅程'}，切換旅程`}
-          className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-[6px] rounded-[13px] text-left active:bg-surface-2 ${
+          className={`flex min-h-[44px] min-w-0 flex-1 items-center gap-[6px] rounded-md text-left active:bg-surface-2 ${
             floating ? `${card} px-3 py-[5px]` : '-ml-1 px-1'
           }`}
         >
           <span className="min-w-0 leading-[1.15]">
             <span className="flex items-center gap-[5px]">
-              <span className="truncate text-[15px] font-bold">{trip?.name ?? '旅程'}</span>
+              <span className="truncate text-base font-bold">{trip?.name ?? '旅程'}</span>
               <Icon name="chevD" size={11} className="flex-none text-ink-3" />
             </span>
-            {range && <span className="num block text-[11.5px] font-bold text-ink-3">{range}</span>}
+            {range && <span className="num mt-[3px] block text-xs font-bold text-ink-3">{range}</span>}
           </span>
         </button>
 
-        <div className="flex flex-none">
+        <div className="flex flex-none gap-1">
           <Avatar name={memberName(me, '')} avatarUrl={me?.profile?.avatar_url} size={32} ring />
           {partner && (
             <Avatar
@@ -62,7 +62,6 @@ export default function TripHeader({ variant }: { variant: 'page' | 'floating' }
               partner
               size={32}
               ring
-              className="-ml-[9px]"
             />
           )}
         </div>
@@ -72,7 +71,7 @@ export default function TripHeader({ variant }: { variant: 'page' | 'floating' }
           aria-label={rt.unread ? '最近改動（有未讀）' : '最近改動'}
           title="最近改動"
           onClick={() => setNotifOpen(true)}
-          className={`relative flex h-10 w-10 flex-none items-center justify-center rounded-[13px] text-ink-2 active:scale-95 ${
+          className={`relative flex h-10 w-10 flex-none items-center justify-center rounded-md text-ink-2 active:scale-95 ${
             floating ? card : 'active:bg-surface-2'
           }`}
         >
@@ -168,16 +167,16 @@ function TripSwitcherSheet({ currentId, onClose }: { currentId: string; onClose:
                 type="button"
                 aria-current={current ? 'page' : undefined}
                 onClick={() => (current ? onClose() : go(`/trips/${t.id}/${tab}`))}
-                className={`flex min-h-[56px] w-full items-center gap-3 rounded-[14px] px-2 text-left active:bg-surface-2 ${
+                className={`flex min-h-[56px] w-full items-center gap-3 rounded-md px-2 text-left active:bg-surface-2 ${
                   current ? 'bg-primary-softer' : ''
                 }`}
               >
-                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
+                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                   <Icon name={current ? 'check' : 'bag'} size={16} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-bold">{t.name}</span>
-                  <span className="num block text-[12px] text-ink-3">
+                  <span className="block truncate text-base font-bold">{t.name}</span>
+                  <span className="num block text-xs text-ink-3">
                     {[range, current ? '目前這趟' : null].filter(Boolean).join(' · ')}
                   </span>
                 </span>
@@ -185,21 +184,21 @@ function TripSwitcherSheet({ currentId, onClose }: { currentId: string; onClose:
             )
           })}
           {loadFailed && trips.length === 0 && (
-            <p className="px-2 py-3 text-[13px] text-ink-3">暫時讀不到其他旅程，請確認網路後再開一次。</p>
+            <p className="px-2 py-3 text-sm text-ink-3">暫時讀不到其他旅程，請確認網路後再開一次。</p>
           )}
         </div>
         <div className="mt-2 border-t border-line pt-2">
           <button
             type="button"
             onClick={() => go('/trips')}
-            className="flex min-h-[56px] w-full items-center gap-3 rounded-[14px] px-2 text-left active:bg-surface-2"
+            className="flex min-h-[56px] w-full items-center gap-3 rounded-md px-2 text-left active:bg-surface-2"
           >
-            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-surface-2 text-ink-2">
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-surface-2 text-ink-2">
               <Icon name="list" size={16} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-bold">所有旅程</span>
-              <span className="block text-[12px] text-ink-3">回旅程列表，可新增或加入旅程</span>
+              <span className="block text-base font-bold">所有旅程</span>
+              <span className="block text-xs text-ink-3">回旅程列表，可新增或加入旅程</span>
             </span>
             <Icon name="chevR" size={16} className="flex-none text-ink-4" />
           </button>

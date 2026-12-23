@@ -24,11 +24,11 @@ export default function ActivityBanner() {
     <div
       role="status"
       onClick={dismissBanner}
-      className="absolute inset-x-[14px] z-[65] flex cursor-pointer items-center gap-[11px] rounded-2xl bg-[#2b2440] px-[14px] py-3 text-white shadow-3 animate-dropin"
+      className="absolute inset-x-[14px] z-[65] flex cursor-pointer items-center gap-[11px] rounded-lg bg-[#2b2440] px-[14px] py-3 text-white shadow-3 animate-dropin"
       style={{ top: 'calc(env(safe-area-inset-top) + 110px)' }}
     >
       <Avatar name={name} avatarUrl={actor?.profile?.avatar_url} partner size={30} />
-      <div className="flex-1 text-[13px] leading-[1.4]">
+      <div className="flex-1 text-sm leading-[1.4]">
         <b>{name}</b> {latest.target_summary}
       </div>
       <span className="flex opacity-70" aria-hidden="true">

@@ -22,13 +22,13 @@ export default function PwaUpdateBanner() {
         <Icon name="refresh" size={18} fill />
       </span>
       <div className="min-w-0 flex-1 leading-tight">
-        <div className="text-[13.5px] font-bold">有新版本可用</div>
-        <div className="text-[11.5px] font-medium text-white/85">更新以取得最新功能與修正</div>
+        <div className="text-sm font-bold">有新版本可用</div>
+        <div className="text-xs font-medium text-white/85">更新以取得最新功能與修正</div>
       </div>
       <button
         type="button"
         onClick={applyUpdate}
-        className="flex-none rounded-full bg-white px-[14px] py-[6px] text-[13px] font-bold text-primary-deep active:scale-95"
+        className="flex-none rounded-md bg-white px-[14px] py-[6px] text-sm font-bold text-primary-deep active:scale-95"
       >
         立即更新
       </button>

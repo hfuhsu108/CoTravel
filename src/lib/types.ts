@@ -286,6 +286,8 @@ export interface Reminder {
   fire_at: string // ISO timestamptz（UTC）
   offset_minutes: number
   fired: boolean
+  suspended?: boolean // 對象目前沒有時間（移回書籤等），暫停中（第 15 節欄位，未跑 SQL 時沒有）
+  delivery_status?: 'sent' | 'failed' | 'no_device' | null
   created_by: string | null
   created_at: string
 }

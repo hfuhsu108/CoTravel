@@ -24,7 +24,7 @@ interface DetailSheetProps {
   effTime: EffTime | null // 有效三時間（功能 4；可能為 null，如書籤或非當天）
   warnings: string[] // 此項目的時間防呆警告（功能 8）
   onClose: () => void
-  onUpdate: (patch: ItemPatch) => Promise<void>
+  onUpdate: (patch: ItemPatch, base?: ItemPatch) => Promise<void>
   onRemove: () => Promise<void>
   onUnschedule: () => Promise<void>
   onDuplicate: () => Promise<void>
@@ -32,7 +32,12 @@ interface DetailSheetProps {
   onToggleCandidate: (c: AreaCandidate) => Promise<void>
   onRemoveCandidate: (id: string) => Promise<void>
   onAddCandidate: () => void
-  // 寬螢幕：只佔右側行程欄（400px），地圖仍可看可點（Codex 2026-12-17：原本蓋住整個內容區）
+  // 同一天前後的站；不在當天行程裡（或只有一站）就都沒有
+  prev?: Item | null
+  next?: Item | null
+  onGo?: (item: Item) => void
+  still?: boolean // 從上一站／下一站換過來：整頁已經開著，不再從右邊滑入一次
+  // 寬螢幕：只佔右側行程欄（寬度與 DaySidebar 相同），地圖仍可看可點（Codex 2026-12-17：原本蓋住整個內容區）
   wide?: boolean
 }
 
@@ -57,6 +62,10 @@ export default function DetailSheet({
   onToggleCandidate,
   onRemoveCandidate,
   onAddCandidate,
+  prev = null,
+  next = null,
+  onGo,
+  still = false,
   wide = false,
 }: DetailSheetProps) {
   const { tripId = '' } = useParams()
@@ -110,8 +119,8 @@ export default function DetailSheet({
       aria-modal={wide ? undefined : 'true'}
       aria-label={displayName(item)}
       tabIndex={-1}
-      className={`absolute z-[72] flex flex-col bg-bg outline-none animate-slideleft ${
-        wide ? 'inset-y-0 right-0 w-[400px] border-l border-line' : 'inset-0'
+      className={`absolute z-[72] flex group/detail flex-col bg-bg outline-none ${still ? '' : 'animate-slideleft'} ${
+        wide ? 'inset-y-0 right-0 w-[min(360px,50%)] border-l border-line lg:w-[400px]' : 'inset-0'
       }`}
     >
       <div className="relative flex-none">
@@ -119,15 +128,19 @@ export default function DetailSheet({
           <PlacePhoto
             item={item}
             alt={displayName(item)}
-            className="h-[210px] w-full object-cover"
+            className="h-[210px] w-full object-cover land:h-[120px]"
             fallback={<NoPhotoHero item={item} />}
           />
         ) : (
-          <div className="ph ph-warm flex h-[210px] items-center justify-center">
+          // 範圍示意只留這一張，半徑直接寫在上面；原本內文還有一張一樣的，把候選店家擠到第一屏外
+          <div className="flex h-[168px] items-center justify-center bg-map-bg pt-[env(safe-area-inset-top)] land:h-[96px]">
             <div
-              className="h-[110px] w-[110px] rounded-full"
+              className="h-[112px] w-[112px] rounded-full land:h-[72px] land:w-[72px]"
               style={{ border: '2.5px dashed var(--primary)', background: 'rgba(122,108,240,.12)' }}
             />
+            <span className="num absolute bottom-[10px] right-[10px] rounded-sm bg-white px-2 py-[2px] text-xs font-bold text-ink-2">
+              半徑 {item.radius_m ?? 300} 公尺
+            </span>
           </div>
         )}
 
@@ -135,7 +148,7 @@ export default function DetailSheet({
           type="button"
           onClick={onClose}
           aria-label="返回"
-          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-[13px] bg-white/90 text-ink-2 shadow-1 active:scale-95"
+          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
           style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
         >
           <Icon name="back" size={20} />
@@ -192,6 +205,40 @@ export default function DetailSheet({
           />
         )}
       </div>
+
+      {onGo && (prev || next) && (
+        // 矮螢幕（橫放、小手機）選時間時先讓出這一列，錶盤才看得完整
+        <nav aria-label="當天其他站" className="grid [@media(max-height:700px)]:group-has-[[data-picker]]/detail:hidden flex-none grid-cols-2 border-t border-line bg-surface">
+          {[
+            { to: prev, label: '上一站', icon: 'chevL' as const, end: false },
+            { to: next, label: '下一站', icon: 'chevR' as const, end: true },
+          ].map(({ to, label, icon, end }) =>
+            to ? (
+              <button
+                key={label}
+                type="button"
+                onClick={() => onGo(to)}
+                className={`flex min-h-[52px] min-w-0 items-center gap-2 px-4 py-[6px] active:bg-surface-2 ${
+                  end ? 'flex-row-reverse border-l border-line text-right' : 'text-left'
+                }`}
+              >
+                <Icon name={icon} size={14} className="flex-none text-primary-deep" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs text-ink-3">{label}</span>
+                  <span className="block truncate text-sm font-bold">{displayName(to)}</span>
+                </span>
+              </button>
+            ) : (
+              <span
+                key={label}
+                className={`flex min-h-[52px] items-center px-4 text-sm text-ink-3 ${end ? 'justify-end border-l border-line' : ''}`}
+              >
+                {end ? '當天最後一站' : '當天第一站'}
+              </span>
+            ),
+          )}
+        </nav>
+      )}
 
       {manageOpen && (
         <DocLinkSheet

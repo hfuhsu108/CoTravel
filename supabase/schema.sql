@@ -1275,3 +1275,195 @@ begin
 end $$;
 
 grant execute on function delete_checklist_if_blank(uuid) to authenticated;
+
+-- ============================================================
+-- 15. 提醒跟著行程走、整天排序一次寫完（2026-12-22；冪等可重跑）
+--   先跑這段，再部署 Edge Function check-reminders（函式會用到下面的新欄位）。
+--   做在資料庫端而不是前端：改時間、換天、航班改期、旅程改期、刪除散在很多入口，
+--   旅伴手機上的舊版 App 也會改，只有放這裡才不會漏。
+-- ============================================================
+
+-- 15a. 新欄位
+alter table reminders add column if not exists suspended boolean not null default false;  -- 對象目前沒有時間（移回書籤、清掉時間）→ 暫停，排回去自動恢復
+alter table reminders add column if not exists attempts int not null default 0;           -- 已嘗試發送次數
+alter table reminders add column if not exists sent_to uuid[] not null default '{}';      -- 已送達的 push_subscriptions.id（重試時跳過，不重複響）
+alter table reminders add column if not exists delivery_status text;                      -- null 未發 | sent | failed | no_device
+create index if not exists reminders_target_idx on reminders (target_type, target_id);
+
+-- 15b. 依事件的新時間重算「提前 N 分鐘」的提醒。
+--   offset_minutes = 0 是使用者指定的絕對時刻，不跟著動。
+--   已通知過、但事件延到未來的，重新啟用（航班延後一天，劃位提醒要再響一次）。
+create or replace function sync_reminders_for(p_type text, p_id uuid, p_base timestamptz)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_base is null then
+    update reminders set suspended = true
+    where target_type = p_type and target_id = p_id
+      and offset_minutes > 0 and not fired and not suspended;
+    return;
+  end if;
+  update reminders r
+  set fire_at = p_base - make_interval(mins => r.offset_minutes),
+      suspended = false,
+      -- 新的響鈴時刻已過：事件還沒到就立刻補通知；事件本身也過了就不必再響
+      fired = case
+        when p_base - make_interval(mins => r.offset_minutes) > now() then false
+        else r.fired or p_base <= now()
+      end,
+      attempts = 0,
+      sent_to = '{}',
+      delivery_status = null
+  where r.target_type = p_type and r.target_id = p_id
+    and r.offset_minutes > 0
+    and (r.suspended or r.fire_at is distinct from p_base - make_interval(mins => r.offset_minutes));
+end $$;
+
+-- 地點的事件時刻＝當天日期＋抵達時間（該地時區）；缺任一個就沒有時刻
+create or replace function item_event_at(p_day uuid, p_time time, p_tz text)
+returns timestamptz
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case when p_time is null or p_tz is null then null else (d.date + p_time) at time zone p_tz end
+  from days d where d.id = p_day;
+$$;
+
+create or replace function reminders_follow_item()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.day_id is distinct from old.day_id
+     or new.scheduled_time is distinct from old.scheduled_time
+     or new.timezone is distinct from old.timezone then
+    -- 沒存時區的舊資料算不出時刻，但還排著時間：維持原提醒，不可誤判成「沒有時間」而停掉
+    if not (new.timezone is null and new.day_id is not null and new.scheduled_time is not null) then
+      perform sync_reminders_for('item', new.id, item_event_at(new.day_id, new.scheduled_time, new.timezone));
+    end if;
+  end if;
+  return null;
+end $$;
+
+create or replace function reminders_follow_day()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform sync_reminders_for('item', i.id, item_event_at(i.day_id, i.scheduled_time, i.timezone))
+  from items i
+  where i.day_id = new.id and i.scheduled_time is not null and i.timezone is not null;
+  return null;
+end $$;
+
+create or replace function reminders_follow_transport()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.depart_local is distinct from old.depart_local or new.depart_tz is distinct from old.depart_tz then
+    perform sync_reminders_for('transport', new.id, new.depart_local at time zone new.depart_tz);
+  end if;
+  return null;
+end $$;
+
+-- 對象刪掉（含連帶刪除）就一起刪提醒；target_id 指向三種表，無法用外鍵
+create or replace function reminders_drop_target()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from reminders where target_type = tg_argv[0] and target_id = old.id;
+  return null;
+end $$;
+
+drop trigger if exists items_reminders_follow on items;
+create trigger items_reminders_follow
+  after update of day_id, scheduled_time, timezone on items
+  for each row execute function reminders_follow_item();
+drop trigger if exists days_reminders_follow on days;
+create trigger days_reminders_follow
+  after update of date on days
+  for each row when (new.date is distinct from old.date) execute function reminders_follow_day();
+drop trigger if exists transports_reminders_follow on transports;
+create trigger transports_reminders_follow
+  after update of depart_local, depart_tz on transports
+  for each row execute function reminders_follow_transport();
+drop trigger if exists items_reminders_drop on items;
+create trigger items_reminders_drop
+  after delete on items for each row execute function reminders_drop_target('item');
+drop trigger if exists transports_reminders_drop on transports;
+create trigger transports_reminders_drop
+  after delete on transports for each row execute function reminders_drop_target('transport');
+drop trigger if exists lodgings_reminders_drop on lodgings;
+create trigger lodgings_reminders_drop
+  after delete on lodgings for each row execute function reminders_drop_target('lodging');
+
+-- 這些繞過 RLS，只給觸發器用，不可讓前端直接呼叫
+revoke execute on function sync_reminders_for(text, uuid, timestamptz) from public, anon, authenticated;
+revoke execute on function item_event_at(uuid, time, text) from public, anon, authenticated;
+
+-- 15c. 既有資料校正：清掉對象已不存在的提醒；還沒響的依目前行程重算
+delete from reminders r
+where (r.target_type = 'item' and not exists (select 1 from items i where i.id = r.target_id))
+   or (r.target_type = 'transport' and not exists (select 1 from transports t where t.id = r.target_id))
+   or (r.target_type = 'lodging' and not exists (select 1 from lodgings l where l.id = r.target_id));
+
+select sync_reminders_for('item', i.id, item_event_at(i.day_id, i.scheduled_time, i.timezone))
+from items i
+where exists (select 1 from reminders r where r.target_type = 'item' and r.target_id = i.id and not r.fired)
+  and not (i.timezone is null and i.day_id is not null and i.scheduled_time is not null);
+
+select sync_reminders_for('transport', t.id, t.depart_local at time zone t.depart_tz)
+from transports t
+where exists (select 1 from reminders r where r.target_type = 'transport' and r.target_id = t.id and not r.fired);
+
+-- 15d. 整天排序一次寫完：原本逐筆更新，中途斷線會留下一半新、一半舊的順序。
+--   旅伴同時加進這天的地點不在 p_ids 裡，依原順序接在後面，不會被漏掉。
+--   security invoker：照 items 既有 RLS，只有該趟成員改得到。
+create or replace function reorder_day_items(p_day uuid, p_ids uuid[])
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  -- 固定依 id 上鎖，兩人同時排序時不會互相卡死
+  perform 1 from items where day_id = p_day order by id for update;
+  update items i
+  set order_index = x.ord
+  from (
+    select id,
+           (row_number() over (order by array_position(p_ids, id) nulls last, order_index, created_at) - 1)::int as ord
+    from items where day_id = p_day
+  ) x
+  where i.id = x.id and i.order_index is distinct from x.ord;
+end $$;
+grant execute on function reorder_day_items(uuid, uuid[]) to authenticated;
+
+-- 15e. 旅程本體與每日日期加入即時同步：旅伴改名稱、改日期時這邊立刻更新
+do $$
+declare t text;
+begin
+  foreach t in array array['trips','days'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

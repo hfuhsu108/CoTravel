@@ -52,7 +52,7 @@ export default function LodgingCard({
       <div className="grid grid-cols-[86px_16px_minmax(0,1fr)] gap-x-[10px]">
         <DateCell>{formatDateParen(lodging.check_in)}</DateCell>
         <Dot />
-        <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-[15px] font-extrabold leading-[1.45]">
+        <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-base font-extrabold leading-[1.45]">
           <Tag>入住</Tag>
           <span className="min-w-0 break-words">{lodging.name}</span>
         </div>
@@ -61,7 +61,7 @@ export default function LodgingCard({
         <div className="flex justify-center">
           <div className="min-h-[30px] w-[3px] bg-primary-soft" />
         </div>
-        <div className="flex items-center gap-[6px] py-[6px] text-[13px] font-bold text-ink-2">
+        <div className="flex items-center gap-[6px] py-[6px] text-sm font-bold text-ink-2">
           <Icon name="bed" size={14} className="text-primary" />
           <span className="num">{n} 晚</span>
         </div>
@@ -74,13 +74,13 @@ export default function LodgingCard({
       </div>
 
       {dateOutside && (
-        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] font-semibold text-warn-ink">
+        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink">
           住宿日期不在旅程日期範圍內
         </div>
       )}
 
       {lodging.notes && (
-        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-[13px] leading-[1.5] text-ink-2">
+        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">
           {lodging.notes}
         </div>
       )}
@@ -93,7 +93,7 @@ export default function LodgingCard({
             // 多份時開第一份；其餘在編輯表單「已連結的文件」裡管
             onViewDoc(docs[0])
           }}
-          className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-[10px] bg-primary-soft px-3 text-[13px] font-bold text-primary-deep active:scale-[0.98]"
+          className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-md bg-primary-soft px-3 text-sm font-bold text-primary-deep active:scale-[0.98]"
         >
           <Icon name="attach" size={14} /> 查看訂房單
           {docs.length > 1 && <span className="num font-semibold">（共 {docs.length} 份）</span>}
@@ -106,7 +106,7 @@ export default function LodgingCard({
               e.stopPropagation()
               onAddDoc()
             }}
-            className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-[10px] border border-dashed border-line-strong bg-white px-3 text-[13px] font-bold text-ink-3 active:scale-[0.98]"
+            className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-md border border-dashed border-line-strong bg-white px-3 text-sm font-bold text-ink-3 active:scale-[0.98]"
           >
             <Icon name="plus" size={13} /> 訂房單
           </button>
@@ -118,7 +118,7 @@ export default function LodgingCard({
 
 function DateCell({ children }: { children: ReactNode }) {
   return (
-    <div className="num whitespace-nowrap text-right text-[16px] font-bold leading-[1.45] text-ink">{children}</div>
+    <div className="num whitespace-nowrap text-right text-base font-bold leading-[1.45] text-ink">{children}</div>
   )
 }
 
@@ -133,7 +133,7 @@ function Dot() {
 function Tag({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
   return (
     <span
-      className={`flex-none rounded-[6px] px-[7px] text-[12px] font-bold leading-[20px] ${
+      className={`flex-none rounded-sm px-[7px] text-xs font-bold leading-[20px] ${
         muted ? 'bg-line text-ink-2' : 'bg-primary-soft text-primary-deep'
       }`}
     >

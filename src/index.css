@@ -43,6 +43,9 @@
   /* 錯誤「文字」用深紅：--danger 對白僅 3.29:1；此色對白及 11 種清單卡底色皆 ≥5.61 */
   --danger-ink: #a51d38;
 
+  --off: #dedce6;
+  --off-ink: #55506a;
+
   --map-bg: #eef2ee;
   --map-water: #bfe0e8;
   --map-park: #cfe7c6;
@@ -50,10 +53,11 @@
   --map-road-minor: #f3f1ea;
   --map-block: #e7e3da;
 
-  --r-sm: 10px;
-  --r-md: 16px;
-  --r-lg: 22px;
-  --r-xl: 28px;
+  /* 圓角四種：標籤／按鈕與欄位／卡片／底部面板。勾選框太小另用 6px，否則會變成圓形 */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
 
   --sh-1: 0 1px 2px rgba(35, 29, 51, 0.05), 0 1px 3px rgba(35, 29, 51, 0.04);
   --sh-2: 0 4px 14px rgba(60, 46, 120, 0.08), 0 1px 3px rgba(60, 46, 120, 0.05);
@@ -74,6 +78,7 @@
   body {
     margin: 0;
     font-family: var(--ff);
+    font-size: 0.9375rem;
     color: var(--ink);
     background: var(--bg);
     -webkit-font-smoothing: antialiased;
@@ -99,6 +104,33 @@
 }
 
 @layer components {
+  /* 地圖標記小卡：在日期列下方。直放的矮螢幕上，小卡和行程面板之間放不下標記，
+     改浮在面板上，讓地圖露出來 */
+  .map-card {
+    top: calc(env(safe-area-inset-top) + 126px);
+  }
+  @media (max-height: 760px) and (orientation: portrait) {
+    .map-card {
+      top: auto;
+      bottom: 16px;
+    }
+  }
+
+  /* 看起來小的按鈕，可點範圍至少 40×40，外觀與排版不變（使用者 2026-12-23）。
+     不可用在自己是 absolute 的元素上 */
+  .tap {
+    position: relative;
+  }
+  .tap::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 40px);
+    height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+
   /* 圖片佔位：135° 斜紋底（對應 prototype 的 .ph / .warm / .cool）。
      真實封面之後接圖片來源，階段 1 尚無上傳，故用佔位。 */
   .ph {
@@ -120,10 +152,10 @@
   }
   .ph-label {
     font-family: ui-monospace, Menlo, monospace;
-    font-size: 10px;
+    font-size: 0.75rem;
     letter-spacing: 0.04em;
     background: rgba(255, 255, 255, 0.7);
     padding: 3px 8px;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
   }
 }

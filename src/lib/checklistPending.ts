@@ -1,0 +1,23 @@
+import type { ChecklistItem } from './types'
+
+// 建立失敗、只存在本機畫面上的清單列（Enter 拆出的新列寫入失敗）。
+// 放在模組層而不是元件 state：清單分頁收到即時通知會整包重讀項目，
+// 重讀結果不含這些列，要靠這份名單把它們留在畫面上，等使用者按「重試」或「捨棄」。
+const uncreated = new Set<string>()
+
+export function isUncreated(id: string): boolean {
+  return uncreated.has(id)
+}
+
+export function setUncreated(id: string, on: boolean) {
+  if (on) uncreated.add(id)
+  else uncreated.delete(id)
+}
+
+// 伺服器重讀的結果補上本機還沒建立的列（依 sort_order 插回原位）
+export function keepUncreated(fresh: ChecklistItem[], prev: ChecklistItem[]): ChecklistItem[] {
+  if (uncreated.size === 0) return fresh
+  const ids = new Set(fresh.map((i) => i.id))
+  const local = prev.filter((i) => uncreated.has(i.id) && !ids.has(i.id))
+  return local.length === 0 ? fresh : [...fresh, ...local]
+}

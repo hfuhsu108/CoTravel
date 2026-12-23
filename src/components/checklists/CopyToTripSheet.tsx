@@ -61,14 +61,14 @@ export default function CopyToTripSheet({
         <h2 className="text-xl font-bold">複製到其他旅程</h2>
         <SheetCloseButton onClick={onClose} />
       </div>
-      <p className="flex-none px-[22px] pt-2 text-[13px] text-ink-3">
+      <p className="flex-none px-[22px] pt-2 text-sm text-ink-3">
         把「{listTitle}」複製過去（勾選狀態會重置）
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] py-3">
         {loading ? (
-          <p className="py-6 text-center text-[14px] text-ink-3">載入中…</p>
+          <p className="py-6 text-center text-base text-ink-3">載入中…</p>
         ) : trips.length === 0 ? (
-          <p className="py-6 text-center text-[14px] leading-[1.6] text-ink-3">
+          <p className="py-6 text-center text-base leading-[1.6] text-ink-3">
             沒有其他旅程可複製。
             <br />
             建立新旅程後就能把清單帶過去。
@@ -83,21 +83,21 @@ export default function CopyToTripSheet({
                 onClick={() => void handlePick(t.id)}
                 className="flex items-center gap-3 rounded-lg bg-surface-2 px-[14px] py-[12px] text-left active:scale-[0.99] disabled:opacity-50"
               >
-                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-primary-soft text-primary-deep">
+                <span className="flex h-9 w-9 flex-none items-center justify-center rounded-md bg-primary-soft text-primary-deep">
                   <Icon name="bag" size={17} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-bold">{t.name}</span>
-                  <span className="block text-[12.5px] text-ink-3">
+                  <span className="block truncate text-base font-bold">{t.name}</span>
+                  <span className="block text-sm text-ink-3">
                     {formatRange(t.start_date, t.end_date) || t.destination || '未設定日期'}
                   </span>
                 </span>
-                {busyId === t.id && <span className="flex-none text-[12px] text-ink-3">複製中…</span>}
+                {busyId === t.id && <span className="flex-none text-xs text-ink-3">複製中…</span>}
               </button>
             ))}
           </div>
         )}
-        {error && <p className="pt-3 text-center text-[13px] text-danger-ink">{error}</p>}
+        {error && <p className="pt-3 text-center text-sm text-danger-ink">{error}</p>}
       </div>
     </Sheet>
   )

@@ -155,7 +155,7 @@ export default function LodgingFormSheet({
               <button
                 type="button"
                 onClick={() => setPicking(true)}
-                className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-[14px] outline-none active:scale-[0.99]"
+                className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-surface-2 px-[14px] py-[12px] text-left text-base outline-none active:scale-[0.99]"
               >
                 <Icon name="bed" size={16} className="flex-none text-primary" />
                 <span className={`min-w-0 flex-1 truncate ${place ? 'font-semibold text-ink' : 'text-ink-3'}`}>
@@ -169,7 +169,7 @@ export default function LodgingFormSheet({
             <div className="mb-[15px] flex min-w-0 flex-col gap-[7px]">
               <div className="grid min-w-0 grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <div className="mb-[7px] text-[13px] font-bold text-ink-2">入住日</div>
+                  <div className="mb-[7px] text-sm font-bold text-ink-2">入住日</div>
                   <PickerTrigger
                     icon="calendar"
                     text={checkIn ? formatDateParen(checkIn) : ''}
@@ -180,7 +180,7 @@ export default function LodgingFormSheet({
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="mb-[7px] text-[13px] font-bold text-ink-2">退房日</div>
+                  <div className="mb-[7px] text-sm font-bold text-ink-2">退房日</div>
                   <PickerTrigger
                     icon="calendar"
                     text={checkOut ? formatDateParen(checkOut) : ''}
@@ -222,12 +222,12 @@ export default function LodgingFormSheet({
             </div>
 
             {nights > 0 && (
-              <div className="mb-[15px] flex items-center gap-[6px] rounded-lg bg-primary-soft px-[14px] py-[10px] text-[13px] font-bold text-primary-deep">
+              <div className="mb-[15px] flex items-center gap-[6px] rounded-lg bg-primary-soft px-[14px] py-[10px] text-sm font-bold text-primary-deep">
                 <Icon name="bed" size={14} /> 共 <span className="num">{nights}</span> 晚（每天頭尾會自動放入飯店）
               </div>
             )}
             {!!checkIn && !!checkOut && nights < 1 && (
-              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[10px] text-[13px] font-bold text-warn-ink">
+              <div className="mb-[15px] rounded-lg bg-warn-soft px-[14px] py-[10px] text-sm font-bold text-warn-ink">
                 退房日需晚於入住日
               </div>
             )}
@@ -242,7 +242,7 @@ export default function LodgingFormSheet({
             </Field>
 
             <Field label="訂房單（選填）">
-              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface-2 px-[14px] py-[12px] text-[13.5px] text-ink-3 active:scale-[0.99]">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface-2 px-[14px] py-[12px] text-sm text-ink-3 active:scale-[0.99]">
                 <Icon name={bookingFile ? 'check' : 'upload'} size={18} />
                 <span className="break-all">{bookingFile ? bookingFile.name : '上傳訂房單（PDF / 圖片）'}</span>
                 <input
@@ -259,13 +259,13 @@ export default function LodgingFormSheet({
               <button
                 type="button"
                 onClick={() => setManageOpen(true)}
-                className="mb-[15px] flex min-h-[44px] w-full items-center gap-2 rounded-[12px] border border-line-strong bg-white px-[14px] text-left text-[14px] font-bold text-ink-2 active:scale-[0.99]"
+                className="mb-[15px] flex min-h-[44px] w-full items-center gap-2 rounded-md border border-line-strong bg-white px-[14px] text-left text-base font-bold text-ink-2 active:scale-[0.99]"
               >
                 <Icon name="link" size={15} className="text-primary" />
                 <span className="flex-1">
                   已連結的文件 <span className="num">（{linkedCount}）</span>
                 </span>
-                <span className="text-[13px] text-primary-deep">管理</span>
+                <span className="text-sm text-primary-deep">管理</span>
               </button>
             )}
 
@@ -274,14 +274,14 @@ export default function LodgingFormSheet({
                 type="button"
                 disabled={busy}
                 onClick={handleDelete}
-                className="mb-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] border border-line text-[14px] font-bold text-danger-ink active:scale-[0.99] disabled:opacity-50"
+                className="mb-2 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md border border-line text-base font-bold text-danger-ink active:scale-[0.99] disabled:opacity-50"
               >
                 <Icon name="trash" size={15} /> 刪除這個住宿
               </button>
             )}
           </div>
 
-          {error && <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>}
+          {error && <div className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>}
 
           <div className="pt-3">
             <Button variant="primary" block disabled={!canSubmit} onClick={handleSubmit}>

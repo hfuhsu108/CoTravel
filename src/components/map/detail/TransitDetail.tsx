@@ -9,10 +9,11 @@ import { listDocumentsByTransport } from '../../../lib/documents'
 import { errMessage } from '../../../lib/errMessage'
 import { env } from '../../../lib/env'
 import { useOnline } from '../../../lib/useOnline'
-import { formatInstantZh } from '../../../lib/time'
+import { formatDurationZh, formatInstantZh } from '../../../lib/time'
 import Icon from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
+import { DurationPanel, PickerTrigger } from '../../ui/DateTimePickers'
 import LinkedDocs from '../../docs/LinkedDocs'
 import DocLinkSheet from '../../docs/DocLinkSheet'
 import FlightSchedule from '../../docs/FlightSchedule'
@@ -56,6 +57,8 @@ const MODES: { k: DirectionsMode | 'custom'; t: string }[] = [
 ]
 
 // 路線數據三欄顯示用
+const TRANSIT_PRESETS = [10, 15, 20, 30, 45, 60]
+
 interface RouteStats {
   duration_min: number
   distance_m: number
@@ -129,6 +132,7 @@ export default function TransitDetail({
   const [durationText, setDurationText] = useState(
     isCustomTransport && transport?.duration_min != null ? String(transport.duration_min) : '',
   )
+  const [durationOpen, setDurationOpen] = useState(false)
   const [costText, setCostText] = useState(isCustomTransport ? (transport?.cost_text ?? '') : '')
   const [notes, setNotes] = useState(isCustomTransport ? (transport?.notes ?? '') : '')
 
@@ -313,13 +317,13 @@ export default function TransitDetail({
   if (transport?.mode === 'flight') {
     return (
       <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
-        <div className="relative h-[200px] flex-none">
+        <div className="relative h-[200px] flex-none land:h-[120px]">
           <MiniRouteMap />
           <button
             type="button"
             onClick={onClose}
             aria-label="返回"
-            className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-[13px] bg-white/90 text-ink-2 shadow-1 active:scale-95"
+            className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
             style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
           >
             <Icon name="back" size={20} />
@@ -328,7 +332,7 @@ export default function TransitDetail({
         <div className="flex-1 overflow-y-auto px-5 pb-8 pt-[18px]">
           <DetailHead
             title={
-              <span className="flex items-center gap-[9px] text-[21px]">
+              <span className="flex items-center gap-[9px] text-xl">
                 <span className="min-w-0 truncate">{fromItem.name}</span>
                 <span className="flex flex-none text-ink-4">
                   <Icon name="chevR" size={20} />
@@ -337,7 +341,7 @@ export default function TransitDetail({
               </span>
             }
             badge={
-              <span className="inline-flex items-center gap-[6px] rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
+              <span className="inline-flex items-center gap-[6px] rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
                 <Icon name="plane" size={13} /> 航班{transport.flight_no ? ` ${transport.flight_no}` : ''}
               </span>
             }
@@ -346,7 +350,7 @@ export default function TransitDetail({
           <div className="mb-3 rounded-lg bg-surface-2 p-4 shadow-1">
             <FlightSchedule transport={transport} fromName={fromItem.name} toName={toItem.name} />
           </div>
-          <p className="mb-4 text-center text-[12px] text-ink-3">時間・機票的編輯請至「文件 → 機票」分頁</p>
+          <p className="mb-4 text-center text-xs text-ink-3">時間・機票的編輯請至「文件 → 機票」分頁</p>
           <LinkedDocs docs={linkedDocs} onManage={() => setManageOpen(true)} />
           <ReminderSection
             targetType="transport"
@@ -384,7 +388,7 @@ export default function TransitDetail({
   return (
     <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
       {/* hero：真實路線預覽地圖 + 返回（功能 4） */}
-      <div className="relative h-[200px] flex-none">
+      <div className="relative h-[200px] flex-none land:h-[120px]">
         <RoutePreviewMap
           path={routeOptions.length > 0 ? (routeOptions[previewIdx]?.encodedPath ?? null) : chosenPath}
           from={fromCoord}
@@ -394,7 +398,7 @@ export default function TransitDetail({
           type="button"
           onClick={onClose}
           aria-label="返回"
-          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-[13px] bg-white/90 text-ink-2 shadow-1 active:scale-95"
+          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
           style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
         >
           <Icon name="back" size={20} />
@@ -404,7 +408,7 @@ export default function TransitDetail({
       <div className="flex-1 overflow-y-auto px-5 pb-8 pt-[18px]">
         <DetailHead
           title={
-            <span className="flex items-center gap-[9px] text-[21px]">
+            <span className="flex items-center gap-[9px] text-xl">
               <span className="min-w-0 truncate">{fromItem.name}</span>
               <span className="flex flex-none text-ink-4">
                 <Icon name="chevR" size={20} />
@@ -413,14 +417,14 @@ export default function TransitDetail({
             </span>
           }
           badge={
-            <span className="inline-flex items-center gap-[6px] rounded-full bg-primary-soft px-[11px] py-[5px] text-[12.5px] font-bold text-primary-deep">
+            <span className="inline-flex items-center gap-[6px] rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
               <Icon name="route" size={13} /> 交通
             </span>
           }
         />
 
         {/* 模式分段切換 */}
-        <div className="mb-4 flex gap-1 rounded-[14px] bg-surface-2 p-1">
+        <div className="mb-4 flex gap-1 rounded-md bg-surface-2 p-1">
           {MODES.map((m) => {
             const on = mode === m.k
             return (
@@ -429,7 +433,7 @@ export default function TransitDetail({
                 type="button"
                 onClick={() => selectMode(m.k)}
                 aria-pressed={on}
-                className={`flex-1 rounded-[11px] py-2 text-[13px] font-bold transition ${
+                className={`flex-1 rounded-md py-2 text-sm font-bold transition ${
                   on ? 'bg-white text-primary-deep shadow-1' : 'text-ink-3'
                 }`}
               >
@@ -440,7 +444,7 @@ export default function TransitDetail({
         </div>
 
         {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-[13px] text-warn-ink">{error}</div>
+          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>
         )}
 
         {mode === 'custom' ? (
@@ -455,13 +459,14 @@ export default function TransitDetail({
             </Field>
             <div className="flex gap-3">
               <div className="flex-1">
-                <Field label="預估時間（分鐘）">
-                  <input
-                    value={durationText}
-                    onChange={(e) => setDurationText(e.target.value.replace(/[^0-9]/g, ''))}
-                    inputMode="numeric"
-                    placeholder="25"
-                    className={`${inputClassName} num`}
+                <Field label="預估時間">
+                  <PickerTrigger
+                    icon="clock"
+                    text={durationText ? formatDurationZh(Number(durationText)) : ''}
+                    placeholder="選時間"
+                    open={durationOpen}
+                    onClick={() => setDurationOpen((o) => !o)}
+                    ariaLabel={`預估時間，${durationText ? formatDurationZh(Number(durationText)) : '未填'}`}
                   />
                 </Field>
               </div>
@@ -476,6 +481,24 @@ export default function TransitDetail({
                 </Field>
               </div>
             </div>
+            {durationOpen && (
+              <div className="-mt-[15px] mb-[15px]">
+                <DurationPanel
+                  value={durationText ? Number(durationText) : null}
+                  onChange={(n) => setDurationText(String(n))}
+                  onDone={() => setDurationOpen(false)}
+                  onClear={
+                    durationText
+                      ? () => {
+                          setDurationText('')
+                          setDurationOpen(false)
+                        }
+                      : undefined
+                  }
+                  presets={TRANSIT_PRESETS}
+                />
+              </div>
+            )}
             <Field label="備註">
               <input
                 value={notes}
@@ -489,7 +512,7 @@ export default function TransitDetail({
             </Button>
           </div>
         ) : loading ? (
-          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-[13px] text-ink-3 shadow-1">
+          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
             計算路線中…
           </div>
         ) : transitEmbed ? (
@@ -501,12 +524,12 @@ export default function TransitDetail({
         ) : routeOptions.length > 0 ? (
           // 多路線候選（功能 2）：挑一條
           <div className="mb-4 flex flex-col gap-2">
-            <div className="text-[12.5px] font-bold text-ink-3">
+            <div className="text-sm font-bold text-ink-3">
               點卡片在上方地圖預覽，再按「選這條路線」（共 {routeOptions.length} 條）
             </div>
             {/* 班次隨時段差很多，標明基準才知道這個時間是算哪一班 */}
             {mode === 'transit' && departBasis && (
-              <div className="text-[12px] text-ink-3">依 {departBasis} 出發查詢班次</div>
+              <div className="text-xs text-ink-3">依 {departBasis} 出發查詢班次</div>
             )}
             {routeOptions.map((opt, i) => (
               <RouteOptionCard
@@ -536,14 +559,14 @@ export default function TransitDetail({
               <button
                 type="button"
                 onClick={() => void fetchRoutes(mode as DirectionsMode)}
-                className="mt-2 w-full rounded-md border border-line py-[10px] text-[13px] font-bold text-ink-2 active:scale-[0.99]"
+                className="mt-2 w-full rounded-md border border-line py-[10px] text-sm font-bold text-ink-2 active:scale-[0.99]"
               >
                 顯示其他路線
               </button>
             )}
           </div>
         ) : (
-          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-[13px] text-ink-3 shadow-1">
+          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
             尚未計算路線，點上方模式即可列出路線
           </div>
         )}
@@ -571,14 +594,14 @@ export default function TransitDetail({
                 <button
                   type="button"
                   onClick={() => openExternal(uberRideUrl(toCoord.lat, toCoord.lng, toItem.name))}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
                 >
                   <Icon name="car" size={16} /> Uber
                 </button>
                 <button
                   type="button"
                   onClick={() => openExternal(grabUrl())}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-[14px] font-bold text-primary-deep active:scale-[0.98]"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
                 >
                   <Icon name="car" size={16} /> Grab
                 </button>
@@ -626,7 +649,7 @@ function TransitEmbedFallback({
 }) {
   return (
     <div className="mb-4">
-      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-[12.5px] leading-[1.6] text-warn-ink">
+      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.6] text-warn-ink">
         查不到大眾運輸路線——這個地區（如日本）Google 不開放給第三方 App，或這段真的沒有班次。
         {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自訂」保存。' : ''}
       </div>
@@ -639,14 +662,14 @@ function TransitEmbedFallback({
           className="h-[380px] w-full rounded-lg border-0 shadow-1"
         />
       ) : (
-        <div className="rounded-lg bg-surface-2 py-[26px] text-center text-[13px] text-ink-3 shadow-1">
+        <div className="rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
           {online ? '此段缺少地點資訊，無法顯示轉乘地圖' : '離線中，連線後可顯示轉乘地圖'}
         </div>
       )}
       <button
         type="button"
         onClick={onUseCustom}
-        className="mt-2 w-full rounded-md border border-line py-[10px] text-[13px] font-bold text-ink-2 active:scale-[0.99]"
+        className="mt-2 w-full rounded-md border border-line py-[10px] text-sm font-bold text-ink-2 active:scale-[0.99]"
       >
         改用自訂交通填入時間
       </button>
@@ -657,7 +680,7 @@ function TransitEmbedFallback({
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex flex-col items-center justify-center text-center">
-      <div className="num text-[26px] font-extrabold leading-none text-primary-deep">{value}</div>
+      <div className="num text-2xl font-extrabold leading-none text-primary-deep">{value}</div>
       <div className="mt-1 text-xs font-bold text-ink-3">{label}</div>
     </div>
   )
@@ -669,8 +692,8 @@ function Divider() {
 
 // 單一步驟文字：步行→「步行 N 分」；開車→「開車 N 分」；搭乘→「公車 87」等
 function stepLabel(s: TransitStep): string {
-  if (s.mode === 'walk') return `步行 ${s.duration_min} 分`
-  if (s.mode === 'drive') return `開車 ${s.duration_min} 分`
+  if (s.mode === 'walk') return `步行 ${formatDurationZh(s.duration_min)}`
+  if (s.mode === 'drive') return `開車 ${formatDurationZh(s.duration_min)}`
   const v = s.vehicle ?? '搭乘'
   const line = s.line ? ` ${s.line}` : ''
   const stops = s.num_stops != null ? `（${s.num_stops} 站）` : ''
@@ -697,16 +720,16 @@ function RouteOptionCard({
     >
       <button type="button" onClick={onPreview} className="w-full text-left">
         <div className="flex items-center justify-between">
-          <span className="num text-[17px] font-extrabold text-primary-deep">
-            {opt.duration_min} 分
+          <span className="num text-lg font-extrabold text-primary-deep">
+            {formatDurationZh(opt.duration_min)}
           </span>
-          <span className="num text-[12.5px] font-bold text-ink-3">
+          <span className="num text-sm font-bold text-ink-3">
             {km} 公里
             {opt.cost_text ? ` · ${opt.cost_text}` : ''}
             {opt.transfers > 0 ? ` · 轉乘 ${opt.transfers} 次` : ''}
           </span>
         </div>
-        <div className="mt-[6px] truncate text-[12.5px] text-ink-2">
+        <div className="mt-[6px] truncate text-sm text-ink-2">
           {opt.steps.map(stepLabel).join(' → ')}
         </div>
       </button>
@@ -715,7 +738,7 @@ function RouteOptionCard({
           type="button"
           disabled={busy}
           onClick={onPick}
-          className="mt-2 flex w-full items-center justify-center gap-1 rounded-md bg-primary py-[9px] text-[13px] font-bold text-white active:scale-95 disabled:opacity-60"
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-md bg-primary py-[9px] text-sm font-bold text-white active:scale-95 disabled:bg-off disabled:text-off-ink disabled:shadow-none"
         >
           <Icon name="check" size={15} /> 選這條路線
         </button>
@@ -728,7 +751,7 @@ function StepList({ steps }: { steps: TransitStep[] }) {
   return (
     <div className="mt-3 flex flex-col gap-[10px] rounded-lg bg-surface-2 p-3 shadow-1">
       {steps.map((s, i) => (
-        <div key={i} className="flex items-start gap-2 text-[13px]">
+        <div key={i} className="flex items-start gap-2 text-sm">
           <Icon
             name={stepIcon(s)}
             size={16}
@@ -737,7 +760,7 @@ function StepList({ steps }: { steps: TransitStep[] }) {
           <div className="min-w-0">
             <div className="font-bold text-ink-2">{stepLabel(s)}</div>
             {s.mode === 'transit' && s.from && s.to && (
-              <div className="text-[12px] text-ink-3">
+              <div className="text-xs text-ink-3">
                 {s.from} → {s.to}
               </div>
             )}

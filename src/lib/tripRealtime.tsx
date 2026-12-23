@@ -28,8 +28,10 @@ export type TableKey =
   | 'checklist_items'
   | 'bookmark_lists'
   | 'reminders'
+  | 'days' // 旅程日期（trips／days 任一變動）
 
-const TABLE_KEYS: TableKey[] = [
+// 主頻道訂閱的表。days 不在這裡：它另開頻道（見下方），未跑 SQL 時訂閱失敗才不會連累這些表
+const CHANNEL_TABLES: TableKey[] = [
   'items',
   'area_candidates',
   'transports',
@@ -51,11 +53,18 @@ const ZERO_TICKS: Record<TableKey, number> = {
   checklist_items: 0,
   bookmark_lists: 0,
   reminders: 0,
+  days: 0,
 }
+const TABLE_KEYS = Object.keys(ZERO_TICKS) as TableKey[]
+// 離開畫面超過這個時間再回來就全部重讀：手機把 App 放到背景時連線可能悄悄中斷，事件也就漏了
+const RESUME_RELOAD_MS = 30_000
 
 export interface TripRealtimeValue {
   // 各表變更遞增 counter：分頁 useEffect 訂閱後靜默 refetch
   ticks: Record<TableKey, number>
+  // 自己存檔成功後直接通知其他分頁重讀：分頁保留在背景時，若只等即時事件，
+  // 事件晚到的那段時間切過去會看到舊資料（Codex 2026-12-17：文件頁改航班，地圖頁仍是舊的天）
+  bumpLocal: (keys: TableKey[]) => void
   // 旅程本體（Provider 載一次；設定頁判斷「我是否建立者」用 created_by）
   trip: TripWithMembers | null
   // 旅程成員（banner / 最近改動 / 清單分頁共用）；trip_name 為這趟的自訂顯示名稱
@@ -139,6 +148,24 @@ export function TripRealtimeProvider({
     void reloadPeople()
   }, [reloadPeople])
 
+  const reloadDates = useCallback(() => {
+    void reloadPeople() // 頂列的旅程名與日期
+    setTicks((t) => ({ ...t, days: t.days + 1 }))
+  }, [reloadPeople])
+
+  // 旅程改名、改期也另開頻道：第 15 節 SQL 未跑時這條沒有事件，靠下方改動紀錄 trip_update 補上
+  useEffect(() => {
+    if (!tripId) return
+    const ch = supabase
+      .channel(`trip-dates-${tripId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trips', filter: `id=eq.${tripId}` }, reloadDates)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'days', filter: `trip_id=eq.${tripId}` }, reloadDates)
+      .subscribe()
+    return () => {
+      void supabase.removeChannel(ch)
+    }
+  }, [tripId, reloadDates])
+
   // 名額另開一條頻道：第 13 節 SQL 未跑（表不在 publication）時訂閱失敗，不可連累主頻道其他表
   useEffect(() => {
     if (!tripId) return
@@ -154,13 +181,20 @@ export function TripRealtimeProvider({
     }
   }, [tripId, reloadPeople])
 
+  // 斷線重連、從背景回來：這段時間的事件可能漏接，全部重讀補上
+  const catchUp = useCallback(() => {
+    bumpAll()
+    void reloadPeople()
+    void refreshUnread()
+  }, [bumpAll, reloadPeople, refreshUnread])
+
   useEffect(() => {
     if (!tripId || !meId) return
     void refreshUnread()
 
     const wasSubscribedRef = { current: false }
     let channel = supabase.channel(`trip-${tripId}`)
-    for (const table of TABLE_KEYS) {
+    for (const table of CHANNEL_TABLES) {
       channel = channel.on(
         'postgres_changes',
         {
@@ -178,6 +212,8 @@ export function TripRealtimeProvider({
       { event: 'INSERT', schema: 'public', table: 'activity_log', filter: `trip_id=eq.${tripId}` },
       (payload) => {
         const entry = payload.new as ActivityEntry
+        // 改期的紀錄最後才寫入，收到時日期已全部改完。自己在另一台裝置改的也算，所以放在下面的判斷之前
+        if (entry.action === 'trip_update') reloadDates()
         if (entry.user_id === meId) return
         latestForeignAtRef.current = entry.created_at
         setLatest(entry)
@@ -188,8 +224,7 @@ export function TripRealtimeProvider({
       if (status === 'SUBSCRIBED') {
         if (wasSubscribedRef.current) {
           // 斷線重連：離線期間的事件已漏接，全表 refetch + 重查未讀補課
-          bumpAll()
-          void refreshUnread()
+          catchUp()
         }
         wasSubscribedRef.current = true
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -201,7 +236,21 @@ export function TripRealtimeProvider({
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [tripId, meId, bumpAll, refreshUnread])
+  }, [tripId, meId, catchUp, refreshUnread, reloadDates])
+
+  useEffect(() => {
+    let hiddenAt: number | null = null
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now()
+        return
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt > RESUME_RELOAD_MS && navigator.onLine) catchUp()
+      hiddenAt = null
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [catchUp])
 
   const markSeen = useCallback(() => {
     localStorage.setItem(
@@ -213,8 +262,17 @@ export function TripRealtimeProvider({
 
   const dismissBanner = useCallback(() => setLatest(null), [])
 
+  const bumpLocal = useCallback((keys: TableKey[]) => {
+    setTicks((t) => {
+      const next = { ...t }
+      for (const k of keys) next[k] = t[k] + 1
+      return next
+    })
+  }, [])
+
   const value: TripRealtimeValue = {
     ticks,
+    bumpLocal,
     trip,
     members,
     people,
