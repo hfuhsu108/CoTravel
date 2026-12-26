@@ -44,24 +44,6 @@ export function modeWord(mode: TransportMode): string {
   }
 }
 
-// 各交通方式的路線顏色（地圖逐段上色用，功能：依移動方式視覺化）。未設定交通的段落由呼叫端用灰。
-export function modeRouteColor(mode: TransportMode): string {
-  switch (mode) {
-    case 'walk':
-      return '#6dbf8b' // 薄荷綠
-    case 'transit':
-      return '#e0895e' // 柿橘
-    case 'drive':
-      return '#c4915e' // 沙棕
-    case 'flight':
-      return '#5b7db8' // 灰藍
-    case 'bike':
-      return '#6fb8c9' // 水色
-    case 'custom':
-      return '#938cab' // 灰
-  }
-}
-
 export function modeIcon(mode: TransportMode): IconName {
   switch (mode) {
     case 'walk':

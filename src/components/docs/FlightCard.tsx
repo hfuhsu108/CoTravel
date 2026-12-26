@@ -1,10 +1,11 @@
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 import type { Document, TripMemberWithProfile, TripPerson } from '../../lib/types'
 import { bookingRefsOf, type FlightView } from '../../lib/transports'
 import { isDateOutsideTrip } from '../../lib/scheduleWarnings'
 import { formatDurationZh, spanMinutes, tzOffsetDiffLabel } from '../../lib/time'
 import { daysBetween } from '../../lib/date'
 import Icon from '../Icon'
+import { TimelineGrid, TimelineLeg, TimelineStop } from '../ui/Timeline'
 import { BookingCodes } from './BookingRefs'
 
 interface FlightCardProps {
@@ -17,13 +18,14 @@ interface FlightCardProps {
   meId: string
   onEdit: () => void // 點整張卡＝編輯（刪除在表單最下面）
   onViewTicket: () => void
+  onAddTicket?: () => void // 沒連結機票檔時的「加上機票」（行程的航班詳情用）
   onCopy: (code: string) => void
   readOnly?: boolean // 離線：寫入不會成功，點卡片不開編輯
 }
 
 // 航班時間軸卡（使用者選定「時間軸式」）：左欄大字時間、中間點線、右欄機場＋航廈；
 // 中段放航班編號、飛行時數、時差（同時區不寫）；隔天抵達在時間旁標 +1。
-// 行程頁的交通詳情仍用 FlightSchedule，不受影響。
+// 文件頁與行程的航班詳情（FlightDetail）共用這張卡。
 export default function FlightCard({
   flight,
   ticket,
@@ -34,6 +36,7 @@ export default function FlightCard({
   meId,
   onEdit,
   onViewTicket,
+  onAddTicket,
   onCopy,
   readOnly = false,
 }: FlightCardProps) {
@@ -67,36 +70,29 @@ export default function FlightCard({
       onKeyDown={readOnly ? undefined : onKey}
       className={`rounded-lg bg-surface p-4 shadow-1 ${readOnly ? '' : 'cursor-pointer transition active:scale-[0.99]'}`}
     >
-      {/* 時間欄固定寬：各卡的圓點與機場名上下對齊（帶 +1 的卡不會比較寬） */}
-      <div className="grid grid-cols-[68px_16px_minmax(0,1fr)] gap-x-[10px]">
-        <TimeCell>{t.depart_local?.slice(11, 16) ?? '—'}</TimeCell>
-        <Dot />
-        <Place name={fromItem?.name ?? '出發'} terminal={t.depart_terminal} />
-
-        <div />
-        <div className="flex justify-center">
-          <div className="min-h-[34px] w-[3px] bg-primary-soft" />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm font-bold text-ink-2">
-          <span className="num inline-flex items-center gap-[5px] rounded-sm bg-primary-soft px-[10px] py-[2px] text-sm text-primary-deep">
-            <Icon name="plane" size={13} />
-            {t.flight_no || '航班'}
-          </span>
-          {durationMin != null && durationMin >= 0 && <span className="num">{formatDurationZh(durationMin)}</span>}
-          {diff && diff !== '同時區' && <span className="num text-primary-deep">時差 {diff}</span>}
-        </div>
-
-        <TimeCell>
-          {t.arrive_local?.slice(11, 16) ?? '—'}
-          {dayShift !== 0 && (
-            <sup className="ml-[2px] text-xs text-primary-deep">
-              {dayShift > 0 ? `+${dayShift}` : dayShift}
-            </sup>
-          )}
-        </TimeCell>
-        <Dot />
-        <Place name={toItem?.name ?? '抵達'} terminal={t.arrive_terminal} />
-      </div>
+      <TimelineGrid>
+        <TimelineStop
+          time={t.depart_local?.slice(11, 16) ?? '—'}
+          name={fromItem?.name ?? '出發'}
+          tag={t.depart_terminal}
+        />
+        <TimelineLeg>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm font-bold text-ink-2">
+            <span className="num inline-flex items-center gap-[5px] rounded-sm bg-primary-soft px-[10px] py-[2px] text-sm text-primary-deep">
+              <Icon name="plane" size={13} />
+              {t.flight_no || '航班'}
+            </span>
+            {durationMin != null && durationMin >= 0 && <span className="num">{formatDurationZh(durationMin)}</span>}
+            {diff && diff !== '同時區' && <span className="num text-primary-deep">時差 {diff}</span>}
+          </div>
+        </TimelineLeg>
+        <TimelineStop
+          time={t.arrive_local?.slice(11, 16) ?? '—'}
+          dayShift={dayShift}
+          name={toItem?.name ?? '抵達'}
+          tag={t.arrive_terminal}
+        />
+      </TimelineGrid>
 
       {dateOutside && (
         <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink">
@@ -122,32 +118,17 @@ export default function FlightCard({
           <Icon name="ticket" size={15} /> 查看機票
         </button>
       )}
-    </div>
-  )
-}
-
-function TimeCell({ children }: { children: ReactNode }) {
-  return (
-    <div className="num whitespace-nowrap text-right text-lg font-bold leading-[1.35] text-ink">{children}</div>
-  )
-}
-
-function Dot() {
-  return (
-    <div className="flex justify-center pt-[6px]">
-      <span className="h-[13px] w-[13px] rounded-full border-[3px] border-primary bg-white" />
-    </div>
-  )
-}
-
-function Place({ name, terminal }: { name: string; terminal: string | null }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-[6px] text-base font-extrabold leading-[1.35]">
-      <span className="min-w-0 break-words">{name}</span>
-      {terminal && (
-        <span className="num rounded-sm bg-line px-[6px] text-xs font-bold leading-[20px] text-ink-2">
-          {terminal}
-        </span>
+      {!ticket && onAddTicket && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onAddTicket()
+          }}
+          className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-md border border-dashed border-line-strong bg-white px-3 text-sm font-bold text-ink-3 active:scale-[0.98]"
+        >
+          <Icon name="plus" size={13} /> 加上機票
+        </button>
       )}
     </div>
   )

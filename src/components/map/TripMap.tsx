@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AdvancedMarker,
   AdvancedMarkerAnchorPoint,
@@ -15,8 +15,9 @@ import { deepenForContrast, mixHex } from '../../lib/bookmarkLists'
 import { badgeKeyOf, badgeOf } from '../../lib/placeCategory'
 import Icon, { type IconName } from '../Icon'
 import MapCircle from './MapCircle'
-import DayRoutes, { type RouteStop } from './DayRoutes'
+import DayRoutes, { legKeyOf, type RouteStop } from './DayRoutes'
 import { revealShift } from '../../lib/mapReveal'
+import { toWorldPx } from '../../lib/routeLabels'
 
 interface TripMapProps {
   dayItems: Item[] // 當天 scheduled（point + area），已依 order_index 排序
@@ -29,6 +30,7 @@ interface TripMapProps {
   fallbackCenter?: google.maps.LatLngLiteral | null
   allCoords: google.maps.LatLngLiteral[]
   onSelectItem: (item: Item) => void
+  onFocusLeg: () => void // 點了某段路線：外層收起地點小卡，畫面只突顯那一段
   onMapClick?: (latLng: google.maps.LatLngLiteral) => void
   // 功能 4：點到 Google 地標（POI）→ 抓詳情後回傳；失敗回傳訊息
   onPoiSelected: (poi: PoiDetails) => void
@@ -57,6 +59,7 @@ export default function TripMap({
   fallbackCenter,
   allCoords,
   onSelectItem,
+  onFocusLeg,
   onMapClick,
   onPoiSelected,
   onPoiError,
@@ -78,20 +81,12 @@ export default function TripMap({
   // 組內各點的編號沿圓周錯開（使用者 2026-12-16）。只比座標相同會漏掉後者，實測就是漏在這裡
   const [zoom, setZoom] = useState(DEFAULT_ZOOM)
   const stackSlotOf = useMemo(() => {
-    const scale = 256 * 2 ** zoom
-    const toPx = (lat: number, lng: number) => {
-      const s = Math.sin((lat * Math.PI) / 180)
-      return {
-        x: ((lng + 180) / 360) * scale,
-        y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale,
-      }
-    }
     // 標記直徑 34px：圓心距離小於這個值就算疊住
     const NEAR_PX = 34
     const groups: { x: number; y: number; ids: string[] }[] = []
     for (const p of points) {
       if (p.lat == null || p.lng == null) continue
-      const { x, y } = toPx(p.lat, p.lng)
+      const { x, y } = toWorldPx(p.lat, p.lng, zoom)
       const g = groups.find((gr) => Math.hypot(gr.x - x, gr.y - y) < NEAR_PX)
       if (g) g.ids.push(p.id)
       else groups.push({ x, y, ids: [p.id] })
@@ -108,6 +103,26 @@ export default function TripMap({
         .map((i) => ({ id: i.id, lat: i.lat as number, lng: i.lng as number })),
     [dayItems],
   )
+
+  // 聚焦中的那段路線（點線或交通標籤）：再點一次、點地圖空白處、選了地點或換天就恢復
+  const [focusedLeg, setFocusedLeg] = useState<string | null>(null)
+  const [focusedAt, setFocusedAt] = useState<google.maps.LatLngLiteral | null>(null)
+  const legStops = useMemo(() => {
+    if (!focusedLeg || !showRoute) return null
+    const i = stops.findIndex((s, n) => n > 0 && legKeyOf(stops[n - 1].id, s.id) === focusedLeg)
+    return i > 0 ? new Set([stops[i - 1].id, stops[i].id]) : null
+  }, [focusedLeg, showRoute, stops])
+  useEffect(() => {
+    if (focusedLeg && (selectedItemId || !legStops)) setFocusedLeg(null)
+  }, [focusedLeg, selectedItemId, legStops])
+  const onFocusLegRef = useRef(onFocusLeg)
+  onFocusLegRef.current = onFocusLeg
+  const handleLegClick = useCallback((key: string, at: google.maps.LatLngLiteral | null) => {
+    setFocusedLeg((cur) => (cur === key ? null : key))
+    setFocusedAt(at)
+    onFocusLegRef.current()
+  }, [])
+  const isDim = (id: string) => (legStops ? !legStops.has(id) : !!selectedItemId && selectedItemId !== id)
 
   // 功能 3：預設視野只看「當天」項目的座標（書籤不再影響）
   const dayCoords = useMemo(
@@ -140,6 +155,7 @@ export default function TripMap({
         // 點到 Google POI：一律壓掉原生資訊窗。非圈區域模式時抓詳情開自家卡片；
         // 圈區域模式則讓 latLng 往下走（當作選區域中心）。
         if (placeId) e.stop()
+        setFocusedLeg(null)
         if (!areaMode && placeId) {
           // places library 尚未就緒：忽略這次 POI 點擊。若放行到 onMapClick 會清空目前選取，
           // 使用者看起來像「點了沒反應還把卡片關掉」。
@@ -158,7 +174,18 @@ export default function TripMap({
       {revealTarget?.lat != null && revealTarget.lng != null && (
         <RevealTarget lat={revealTarget.lat} lng={revealTarget.lng} />
       )}
-      <DayRoutes stops={stops} transportByPair={transportByPair} visible={showRoute} />
+      {showRoute && (
+        <DayRoutes
+          stops={stops}
+          bookmarks={bookmarks}
+          transportByPair={transportByPair}
+          zoom={zoom}
+          focusedLeg={legStops ? focusedLeg : null}
+          focusedAt={focusedAt}
+          interactive={!areaMode}
+          onLegClick={handleLegClick}
+        />
+      )}
 
       {/* 區域：地理圓圈 + 中央標籤 */}
       {areas.map(
@@ -202,7 +229,7 @@ export default function TripMap({
               color={color}
               scheduled={false}
               selected={selectedItemId === b.id}
-              dim={!!selectedItemId && selectedItemId !== b.id}
+              dim={isDim(b.id)}
               label={bookmarkLabels?.get(b.id)}
             />
           </AdvancedMarker>
@@ -228,7 +255,7 @@ export default function TripMap({
               n={numberOf.get(p.id) ?? 0}
               slot={stackSlotOf.get(p.id)}
               selected={selectedItemId === p.id}
-              dim={!!selectedItemId && selectedItemId !== p.id}
+              dim={isDim(p.id)}
             />
           </AdvancedMarker>
         )

@@ -1,27 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { useOverlayKeys } from '../../../lib/useOverlayKeys'
+import { useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMapsLibrary } from '@vis.gl/react-google-maps'
-import type { Document, Item, TransitStep, Transport, TransportMode } from '../../../lib/types'
+import type { Item, TransitStep, Transport, TransportMode } from '../../../lib/types'
+import { displayName } from '../../../lib/itinerary'
 import { fetchDirectionsRoutes, type DirectionsMode, type RouteOption } from '../../../lib/directions'
 import { uberRideUrl, grabUrl, openExternal } from '../../../lib/deeplinks'
-import { listDocumentsByTransport } from '../../../lib/documents'
 import { errMessage } from '../../../lib/errMessage'
 import { env } from '../../../lib/env'
 import { useOnline } from '../../../lib/useOnline'
 import { formatDurationZh, formatInstantZh } from '../../../lib/time'
-import Icon from '../../Icon'
+import { formatMin } from '../../../lib/schedule'
+import Icon, { type IconName } from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
 import { DurationPanel, PickerTrigger } from '../../ui/DateTimePickers'
+import { TimelineGrid, TimelineLeg, TimelineStop } from '../../ui/Timeline'
 import LinkedDocs from '../../docs/LinkedDocs'
 import DocLinkSheet from '../../docs/DocLinkSheet'
-import FlightSchedule from '../../docs/FlightSchedule'
-import ReminderSection from '../../ReminderSection'
-import MiniRouteMap from '../MiniRouteMap'
-import { stepIcon } from '../transitMeta'
+import { modeIcon, modeWord, stepIcon, transportLabel, transportMinutes } from '../transitMeta'
 import RoutePreviewMap from '../RoutePreviewMap'
-import { DetailHead } from './parts'
+import { TransitShell, useTransportDocs } from './TransitShell'
 
 // TransitDetail 儲存時往上拋的內容（trip_id/from/to 由 MapTab 補齊）
 export interface TransitSavePayload {
@@ -39,10 +37,12 @@ interface TransitDetailProps {
   // 大眾運輸的班次查詢基準（絕對時刻 + 當地時區）。null＝無法判定或已是過去，退回以「現在」查。
   departAt?: Date | null
   departTz?: string | null
+  // 時間軸兩端的時刻（當天分鐘數，跨日可能超過 1440）；行程還沒排時間就是 null
+  departMin?: number | null
+  arriveMin?: number | null
   fromItem: Item
   toItem: Item
   transport: Transport | null // 既有設定（null = 新建）
-  meId: string
   onClose: () => void
   onSave: (payload: TransitSavePayload) => Promise<void>
   onRemove: () => Promise<void>
@@ -56,14 +56,7 @@ const MODES: { k: DirectionsMode | 'custom'; t: string }[] = [
   { k: 'custom', t: '自訂' },
 ]
 
-// 路線數據三欄顯示用
 const TRANSIT_PRESETS = [10, 15, 20, 30, 45, 60]
-
-interface RouteStats {
-  duration_min: number
-  distance_m: number
-  cost_text: string | null
-}
 
 // Embed API 的起訖點：優先 place_id（大型場所才不會被導到形心，同 Directions 的處理），退路為座標
 function embedEndpoint(item: Item): string | null {
@@ -88,18 +81,16 @@ function embedTransitUrl(from: Item, to: Item): string | null {
   return `https://www.google.com/maps/embed/v1/directions?${p.toString()}`
 }
 
-function statsFromTransport(t: Transport | null): RouteStats | null {
-  if (!t || t.mode === 'custom' || t.duration_min == null) return null
-  return { duration_min: t.duration_min, distance_m: t.distance_m ?? 0, cost_text: t.cost_text }
-}
-
+// 行程上點開一段交通（航班另由 FlightDetail 呈現）。先給結果：時間軸卡寫幾點出發、怎麼去、幾點到，
+// 換方式收在下面一列。原本四個方式鈕一直擺在最上面，誤點就重新查路線、原本的內容也跟著消失（使用者 2026-12-26）
 export default function TransitDetail({
   fromItem,
   toItem,
   transport,
-  meId,
   departAt = null,
   departTz = null,
+  departMin = null,
+  arriveMin = null,
   onClose,
   onSave,
   onRemove,
@@ -111,20 +102,18 @@ export default function TransitDetail({
   // 該地區 Directions 不提供大眾運輸（如日本）→ 改內嵌消費版地圖顯示轉乘
   const [transitEmbed, setTransitEmbed] = useState(false)
 
-  const [mode, setMode] = useState<TransportMode>(transport?.mode ?? 'walk')
-  const [stats, setStats] = useState<RouteStats | null>(statsFromTransport(transport))
+  // 還沒設定的段落一打開就是選方式；已設定的先看結果
+  const [editing, setEditing] = useState(!transport)
+  // 選方式時正在看的那一種；存檔前不影響原本的設定
+  const [mode, setMode] = useState<TransportMode | null>(transport?.mode ?? null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // 功能 2：多路線候選（挑選前）與已選路線的步驟（步行/公車轉乘）
+  // 功能 2：多路線候選
   const [routeOptions, setRouteOptions] = useState<RouteOption[]>([])
   const [previewIdx, setPreviewIdx] = useState(0) // 預覽中的路線（挑選前）
-  const [chosenSteps, setChosenSteps] = useState<TransitStep[] | null>(
-    transport && transport.mode !== 'custom' ? (transport.steps ?? null) : null,
-  )
-  const [chosenPath, setChosenPath] = useState<string | null>(
-    transport && transport.mode !== 'custom' ? (transport.route_polyline ?? null) : null,
-  )
+  // 連點不同方式時只收最後一次的結果，免得標「開車」卻列出步行路線
+  const fetchSeq = useRef(0)
 
   // 自定義表單（mode=custom 時用；既有為 custom 則帶入）
   const isCustomTransport = transport?.mode === 'custom'
@@ -137,39 +126,8 @@ export default function TransitDetail({
   const [notes, setNotes] = useState(isCustomTransport ? (transport?.notes ?? '') : '')
 
   // 連結文件（所有交通段皆可連，多對多）：需 transport 已存在（有 id）才能連結
-  const [linkedDocs, setLinkedDocs] = useState<Document[]>([])
+  const { docs: linkedDocs, refresh: refreshLinked } = useTransportDocs(transport?.id ?? null)
   const [manageOpen, setManageOpen] = useState(false)
-
-  async function refreshLinked() {
-    if (!transport) {
-      setLinkedDocs([])
-      return
-    }
-    try {
-      setLinkedDocs(await listDocumentsByTransport(transport.id))
-    } catch (e) {
-      console.warn('[TransitDetail] 連結文件載入失敗', e)
-    }
-  }
-
-  useEffect(() => {
-    let active = true
-    ;(async () => {
-      if (!transport) {
-        setLinkedDocs([])
-        return
-      }
-      try {
-        const docs = await listDocumentsByTransport(transport.id)
-        if (active) setLinkedDocs(docs)
-      } catch (e) {
-        console.warn('[TransitDetail] 連結文件載入失敗', e)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [transport?.id])
 
   const fromCoord =
     fromItem.lat != null && fromItem.lng != null
@@ -180,14 +138,12 @@ export default function TransitDetail({
 
   // 選 Directions 模式：列出多條替代路線（功能 2），不自動存，待使用者挑選
   async function fetchRoutes(m: DirectionsMode) {
+    const seq = ++fetchSeq.current
     setMode(m)
     setError(null)
+    setLoading(false)
     setRouteOptions([])
     setTransitEmbed(false)
-    // 換模式即清掉上一個模式的統計/步驟，失敗時才不會錯誤訊息與舊資料並存誤導
-    setStats(null)
-    setChosenSteps(null)
-    setChosenPath(null)
     if (!fromCoord || !toCoord) {
       setError('起點或終點缺少座標，無法計算路線')
       return
@@ -202,6 +158,7 @@ export default function TransitDetail({
       const origin = fromItem.google_place_id ? { placeId: fromItem.google_place_id } : fromCoord
       const destination = toItem.google_place_id ? { placeId: toItem.google_place_id } : toCoord
       const opts = await fetchDirectionsRoutes(routesLib, geometryLib, origin, destination, m, departAt)
+      if (seq !== fetchSeq.current) return
       if (opts.length === 0) {
         // 大眾運輸查無：多半不是真的沒路線，而是該地區 Google 不開放 transit 給第三方 App
         if (m === 'transit') setTransitEmbed(true)
@@ -211,14 +168,30 @@ export default function TransitDetail({
       setRouteOptions(opts)
       setPreviewIdx(0)
     } catch (e) {
-      setError(errMessage(e))
+      if (seq === fetchSeq.current) setError(errMessage(e))
     } finally {
-      setLoading(false)
+      if (seq === fetchSeq.current) setLoading(false)
     }
   }
 
-  // 挑一條路線：存起來（含步驟）並收起候選清單
+  function openEditor() {
+    setMode(transport?.mode ?? null)
+    setError(null)
+    setEditing(true)
+  }
+
+  function closeEditor() {
+    fetchSeq.current++
+    setLoading(false)
+    setError(null)
+    setRouteOptions([])
+    setTransitEmbed(false)
+    setEditing(false)
+  }
+
+  // 挑一條路線：存起來（含步驟）並回到時間軸
   async function pickRoute(opt: RouteOption) {
+    if (!mode) return
     setBusy(true)
     setError(null)
     try {
@@ -230,10 +203,7 @@ export default function TransitDetail({
         route_polyline: opt.encodedPath,
         steps: opt.steps,
       })
-      setStats({ duration_min: opt.duration_min, distance_m: opt.distance_m, cost_text: opt.cost_text })
-      setChosenSteps(opt.steps)
-      setChosenPath(opt.encodedPath)
-      setRouteOptions([])
+      closeEditor()
     } catch (e) {
       setError(errMessage(e))
     } finally {
@@ -243,6 +213,9 @@ export default function TransitDetail({
 
   function selectMode(m: DirectionsMode | 'custom') {
     if (m === 'custom') {
+      fetchSeq.current++
+      setLoading(false)
+      setTransitEmbed(false)
       setMode('custom')
       setError(null)
       setRouteOptions([])
@@ -266,8 +239,9 @@ export default function TransitDetail({
         // 自定義無 Directions 路線 → 清掉舊 polyline（地圖改畫虛線直線）
         distance_m: null,
         route_polyline: null,
+        steps: null,
       })
-      onClose()
+      closeEditor()
     } catch (e) {
       setError(errMessage(e))
     } finally {
@@ -288,7 +262,7 @@ export default function TransitDetail({
   function openNavigation() {
     if (!fromCoord || !toCoord) return
     const tm =
-      mode === 'walk' ? 'walking' : mode === 'transit' ? 'transit' : mode === 'drive' ? 'driving' : null
+      shownMode === 'walk' ? 'walking' : shownMode === 'transit' ? 'transit' : shownMode === 'drive' ? 'driving' : null
     const params = new URLSearchParams({
       api: '1',
       origin: `${fromCoord.lat},${fromCoord.lng}`,
@@ -298,81 +272,19 @@ export default function TransitDetail({
     window.open(`https://www.google.com/maps/dir/?${params.toString()}`, '_blank', 'noopener,noreferrer')
   }
 
-  // 焦點與 Esc 比照書籤詳情：Tab 不跑到背後的行程、Esc 關閉、關閉後焦點回入口（Codex 2026-12-16）
-  const rootRef = useRef<HTMLDivElement>(null)
-  useOverlayKeys(rootRef, onClose)
-  const dialogProps = {
-    ref: rootRef,
-    'data-sheet-dialog': '',
-    role: 'dialog',
-    'aria-modal': true,
-    'aria-label': '交通詳情',
-    tabIndex: -1,
-  } as const
-
-  const km = stats ? (stats.distance_m / 1000).toFixed(1) : null
+  const shownMode = editing ? mode : (transport?.mode ?? null)
   const departBasis = departAt && departTz ? formatInstantZh(departAt, departTz) : null
+  // 返回一次只退一層：選方式中先回時間軸，不直接關掉整頁
+  const back = editing && transport ? closeEditor : onClose
+  const canRoute = !!fromCoord && !!toCoord
 
-  // 航班段（功能 5）：唯讀，導向文件→機票編輯（避免與機票分頁兩處編輯衝突）
-  if (transport?.mode === 'flight') {
-    return (
-      <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
-        <div className="relative h-[200px] flex-none land:h-[120px]">
-          <MiniRouteMap />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="返回"
-            className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
-            style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
-          >
-            <Icon name="back" size={20} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-5 pb-8 pt-[18px]">
-          <DetailHead
-            title={
-              <span className="flex items-center gap-[9px] text-xl">
-                <span className="min-w-0 truncate">{fromItem.name}</span>
-                <span className="flex flex-none text-ink-4">
-                  <Icon name="chevR" size={20} />
-                </span>
-                <span className="min-w-0 truncate">{toItem.name}</span>
-              </span>
-            }
-            badge={
-              <span className="inline-flex items-center gap-[6px] rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
-                <Icon name="plane" size={13} /> 航班{transport.flight_no ? ` ${transport.flight_no}` : ''}
-              </span>
-            }
-          />
-          {/* 航班時刻（唯讀）：起飛/抵達當地時間、時區、飛行時數、時差。與機票卡共用 FlightSchedule */}
-          <div className="mb-3 rounded-lg bg-surface-2 p-4 shadow-1">
-            <FlightSchedule transport={transport} fromName={fromItem.name} toName={toItem.name} />
-          </div>
-          <p className="mb-4 text-center text-xs text-ink-3">時間・機票的編輯請至「文件 → 機票」分頁</p>
-          <LinkedDocs docs={linkedDocs} onManage={() => setManageOpen(true)} />
-          <ReminderSection
-            targetType="transport"
-            targetId={transport.id}
-            targetName={`${fromItem.name} → ${toItem.name}${transport.flight_no ? ` (${transport.flight_no})` : ''}`}
-            baseTime={transport.depart_local ?? null}
-            baseTz={transport.depart_tz ?? null}
-            meId={meId}
-          />
-          {transport && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleRemove}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
-              style={{ background: 'var(--pink-soft)' }}
-            >
-              <Icon name="trash" size={16} /> 移除這段航班
-            </button>
-          )}
-        </div>
-        {manageOpen && transport && (
+  return (
+    <TransitShell
+      label="交通詳情"
+      title={!transport ? '加交通' : editing ? '換交通方式或路線' : modeTitle(transport)}
+      onBack={back}
+      overlay={
+        manageOpen && transport ? (
           <DocLinkSheet
             tripId={tripId}
             targetKind="transport"
@@ -380,258 +292,337 @@ export default function TransitDetail({
             onChanged={refreshLinked}
             onClose={() => setManageOpen(false)}
           />
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div {...dialogProps} className="absolute inset-0 z-[72] flex flex-col bg-bg outline-none animate-slideleft">
-      {/* hero：真實路線預覽地圖 + 返回（功能 4） */}
-      <div className="relative h-[200px] flex-none land:h-[120px]">
-        <RoutePreviewMap
-          path={routeOptions.length > 0 ? (routeOptions[previewIdx]?.encodedPath ?? null) : chosenPath}
-          from={fromCoord}
-          to={toCoord}
-        />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="返回"
-          className="absolute left-[14px] flex h-10 w-10 items-center justify-center rounded-md bg-white/90 text-ink-2 shadow-1 active:scale-95"
-          style={{ top: 'calc(env(safe-area-inset-top) + 14px)' }}
-        >
-          <Icon name="back" size={20} />
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-5 pb-8 pt-[18px]">
-        <DetailHead
-          title={
-            <span className="flex items-center gap-[9px] text-xl">
-              <span className="min-w-0 truncate">{fromItem.name}</span>
-              <span className="flex flex-none text-ink-4">
-                <Icon name="chevR" size={20} />
-              </span>
-              <span className="min-w-0 truncate">{toItem.name}</span>
-            </span>
-          }
-          badge={
-            <span className="inline-flex items-center gap-[6px] rounded-sm bg-primary-soft px-[11px] py-[5px] text-sm font-bold text-primary-deep">
-              <Icon name="route" size={13} /> 交通
-            </span>
-          }
-        />
-
-        {/* 模式分段切換 */}
-        <div className="mb-4 flex gap-1 rounded-md bg-surface-2 p-1">
-          {MODES.map((m) => {
-            const on = mode === m.k
-            return (
-              <button
-                key={m.k}
-                type="button"
-                onClick={() => selectMode(m.k)}
-                aria-pressed={on}
-                className={`flex-1 rounded-md py-2 text-sm font-bold transition ${
-                  on ? 'bg-white text-primary-deep shadow-1' : 'text-ink-3'
-                }`}
-              >
-                {m.t}
-              </button>
-            )
-          })}
-        </div>
-
-        {error && (
-          <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>
-        )}
-
-        {mode === 'custom' ? (
-          <div className="animate-fadeup">
-            <Field label="交通方式">
-              <input
-                value={customLabel}
-                onChange={(e) => setCustomLabel(e.target.value)}
-                placeholder="例如：新幹線、包車、渡輪、租機車"
-                className={inputClassName}
-              />
-            </Field>
-            <div className="flex gap-3">
-              <div className="flex-1">
-                <Field label="預估時間">
-                  <PickerTrigger
-                    icon="clock"
-                    text={durationText ? formatDurationZh(Number(durationText)) : ''}
-                    placeholder="選時間"
-                    open={durationOpen}
-                    onClick={() => setDurationOpen((o) => !o)}
-                    ariaLabel={`預估時間，${durationText ? formatDurationZh(Number(durationText)) : '未填'}`}
-                  />
-                </Field>
-              </div>
-              <div className="flex-1">
-                <Field label="費用">
-                  <input
-                    value={costText}
-                    onChange={(e) => setCostText(e.target.value)}
-                    placeholder="¥240"
-                    className={`${inputClassName} num`}
-                  />
-                </Field>
-              </div>
-            </div>
-            {durationOpen && (
-              <div className="-mt-[15px] mb-[15px]">
-                <DurationPanel
-                  value={durationText ? Number(durationText) : null}
-                  onChange={(n) => setDurationText(String(n))}
-                  onDone={() => setDurationOpen(false)}
-                  onClear={
-                    durationText
-                      ? () => {
-                          setDurationText('')
-                          setDurationOpen(false)
-                        }
-                      : undefined
-                  }
-                  presets={TRANSIT_PRESETS}
-                />
-              </div>
-            )}
-            <Field label="備註">
-              <input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="例如：搭御堂筋線，記得用 ICOCA"
-                className={inputClassName}
-              />
-            </Field>
-            <Button variant="primary" block disabled={busy || !customLabel.trim()} onClick={saveCustom}>
-              <Icon name="check" size={17} /> 儲存
-            </Button>
-          </div>
-        ) : loading ? (
-          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
-            計算路線中…
-          </div>
-        ) : transitEmbed ? (
-          <TransitEmbedFallback
-            url={embedTransitUrl(fromItem, toItem)}
-            online={online}
-            onUseCustom={() => selectMode('custom')}
+        ) : null
+      }
+    >
+      {transport && !editing && (
+        <div className="rounded-lg bg-surface p-4 shadow-1">
+          <TransitTimeline
+            transport={transport}
+            fromName={displayName(fromItem)}
+            toName={displayName(toItem)}
+            departMin={departMin}
+            arriveMin={arriveMin}
           />
-        ) : routeOptions.length > 0 ? (
-          // 多路線候選（功能 2）：挑一條
-          <div className="mb-4 flex flex-col gap-2">
-            <div className="text-sm font-bold text-ink-3">
-              點卡片在上方地圖預覽，再按「選這條路線」（共 {routeOptions.length} 條）
-            </div>
-            {/* 班次隨時段差很多，標明基準才知道這個時間是算哪一班 */}
-            {mode === 'transit' && departBasis && (
-              <div className="text-xs text-ink-3">依 {departBasis} 出發查詢班次</div>
-            )}
-            {routeOptions.map((opt, i) => (
-              <RouteOptionCard
-                key={i}
-                opt={opt}
-                selected={i === previewIdx}
-                busy={busy}
-                onPreview={() => setPreviewIdx(i)}
-                onPick={() => void pickRoute(opt)}
-              />
-            ))}
-          </div>
-        ) : stats ? (
-          // 已選路線：數據三欄 + 步驟（步行/公車轉乘）
-          <div className="mb-4">
-            <div className="overflow-hidden rounded-lg bg-surface-2 shadow-1">
-              <div className="flex items-stretch justify-around px-2 py-[18px]">
-                <Stat value={String(stats.duration_min)} label="分鐘" />
-                <Divider />
-                <Stat value={km ?? '—'} label="公里" />
-                <Divider />
-                <Stat value={stats.cost_text ?? '—'} label="車資" />
-              </div>
-            </div>
-            {chosenSteps && chosenSteps.length > 0 && <StepList steps={chosenSteps} />}
-            {fromCoord && toCoord && (
-              <button
-                type="button"
-                onClick={() => void fetchRoutes(mode as DirectionsMode)}
-                className="mt-2 w-full rounded-md border border-line py-[10px] text-sm font-bold text-ink-2 active:scale-[0.99]"
-              >
-                顯示其他路線
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
-            尚未計算路線，點上方模式即可列出路線
-          </div>
-        )}
-
-        {/* 連結文件（所有交通段皆可；新建未存的段先停用並提示） */}
-        <LinkedDocs
-          docs={linkedDocs}
-          onManage={() => setManageOpen(true)}
-          disabledReason={transport ? undefined : '先設定此段交通後即可連結文件'}
-        />
-
-        {/* 導航 + 移除 */}
-        <div className="mt-2 flex flex-col gap-[10px]">
-          {fromCoord && toCoord && (
-            <Button variant={mode === 'custom' ? 'soft' : 'primary'} block onClick={openNavigation}>
-              <Icon name="directions" size={17} /> 開啟路線
-            </Button>
-          )}
-
-          {/* 叫車 deep link（功能 13）：帶目的地座標跳轉外部平台（無下單 API） */}
-          {toCoord && (
-            <div>
-              <div className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-ink-3">叫車</div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => openExternal(uberRideUrl(toCoord.lat, toCoord.lng, toItem.name))}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
-                >
-                  <Icon name="car" size={16} /> Uber
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openExternal(grabUrl())}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft py-[12px] text-base font-bold text-primary-deep active:scale-[0.98]"
-                >
-                  <Icon name="car" size={16} /> Grab
-                </button>
-              </div>
-            </div>
-          )}
-
-          {transport && (
+          {canRoute && (
             <button
               type="button"
-              disabled={busy}
-              onClick={handleRemove}
-              className="flex w-full items-center justify-center gap-2 rounded-md py-[14px] text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
-              style={{ background: 'var(--pink-soft)' }}
+              onClick={openNavigation}
+              className="mt-3 inline-flex min-h-[40px] items-center gap-[6px] rounded-md bg-primary-soft px-3 text-sm font-bold text-primary-deep active:scale-[0.98]"
             >
-              <Icon name="trash" size={16} /> 移除這段交通
+              <Icon name="directions" size={15} /> 開啟路線
             </button>
           )}
         </div>
-      </div>
-
-      {manageOpen && transport && (
-        <DocLinkSheet
-          tripId={tripId}
-          targetKind="transport"
-          targetId={transport.id}
-          onChanged={refreshLinked}
-          onClose={() => setManageOpen(false)}
-        />
       )}
+
+      {editing && (
+        <p className="mb-3 text-sm font-semibold leading-[1.5] text-ink-2">
+          {displayName(fromItem)} → {displayName(toItem)}
+        </p>
+      )}
+
+      {/* 挑路線時釘在上方：往下看候選卡片，也看得到地圖上的預覽 */}
+      {canRoute && (
+        <div
+          className={`h-[170px] overflow-hidden rounded-lg shadow-1 land:h-[120px] ${
+            editing ? 'sticky top-0 z-10' : 'relative mt-3'
+          }`}
+        >
+          <RoutePreviewMap
+            path={
+              editing && routeOptions.length > 0
+                ? (routeOptions[previewIdx]?.encodedPath ?? null)
+                : editing && mode !== transport?.mode
+                  ? null
+                  : (transport?.route_polyline ?? null)
+            }
+            from={fromCoord}
+            to={toCoord}
+            mode={shownMode ?? 'custom'}
+          />
+        </div>
+      )}
+
+      {editing ? (
+        <div className="mt-3">
+          {/* 模式分段切換 */}
+          <div className="mb-4 flex gap-1 rounded-md bg-surface-2 p-1">
+            {MODES.map((m) => {
+              const on = mode === m.k
+              return (
+                <button
+                  key={m.k}
+                  type="button"
+                  onClick={() => selectMode(m.k)}
+                  aria-pressed={on}
+                  className={`min-h-[40px] flex-1 rounded-md text-sm font-bold transition ${
+                    on ? 'bg-white text-primary-deep shadow-1' : 'text-ink-3'
+                  }`}
+                >
+                  {m.t}
+                </button>
+              )
+            })}
+          </div>
+
+          {error && <div className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-sm text-warn-ink">{error}</div>}
+
+          {mode === 'custom' ? (
+            <div className="animate-fadeup">
+              <Field label="交通方式">
+                <input
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  placeholder="例如：新幹線、包車、渡輪、租機車"
+                  className={inputClassName}
+                />
+              </Field>
+              <div className="flex gap-3">
+                <div className="flex-1">
+                  <Field label="預估時間">
+                    <PickerTrigger
+                      icon="clock"
+                      text={durationText ? formatDurationZh(Number(durationText)) : ''}
+                      placeholder="選時間"
+                      open={durationOpen}
+                      onClick={() => setDurationOpen((o) => !o)}
+                      ariaLabel={`預估時間，${durationText ? formatDurationZh(Number(durationText)) : '未填'}`}
+                    />
+                  </Field>
+                </div>
+                <div className="flex-1">
+                  <Field label="費用">
+                    <input
+                      value={costText}
+                      onChange={(e) => setCostText(e.target.value)}
+                      placeholder="¥240"
+                      className={`${inputClassName} num`}
+                    />
+                  </Field>
+                </div>
+              </div>
+              {durationOpen && (
+                <div className="-mt-[15px] mb-[15px]">
+                  <DurationPanel
+                    value={durationText ? Number(durationText) : null}
+                    onChange={(n) => setDurationText(String(n))}
+                    onDone={() => setDurationOpen(false)}
+                    onClear={
+                      durationText
+                        ? () => {
+                            setDurationText('')
+                            setDurationOpen(false)
+                          }
+                        : undefined
+                    }
+                    presets={TRANSIT_PRESETS}
+                  />
+                </div>
+              )}
+              <Field label="備註">
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="例如：搭御堂筋線，記得用 ICOCA"
+                  className={inputClassName}
+                />
+              </Field>
+              <Button variant="primary" block disabled={busy || !customLabel.trim()} onClick={saveCustom}>
+                <Icon name="check" size={17} /> 儲存
+              </Button>
+            </div>
+          ) : loading ? (
+            <div className="mb-4 rounded-lg bg-surface-2 py-[26px] text-center text-sm text-ink-3 shadow-1">
+              計算路線中…
+            </div>
+          ) : transitEmbed ? (
+            <TransitEmbedFallback
+              url={embedTransitUrl(fromItem, toItem)}
+              online={online}
+              onUseCustom={() => selectMode('custom')}
+            />
+          ) : routeOptions.length > 0 ? (
+            // 多路線候選（功能 2）：挑一條
+            <div className="mb-4 flex flex-col gap-2">
+              <div className="text-sm font-bold text-ink-3">
+                點卡片在上方地圖預覽，再按「選這條路線」（共 {routeOptions.length} 條）
+              </div>
+              {/* 班次隨時段差很多，標明基準才知道這個時間是算哪一班 */}
+              {mode === 'transit' && departBasis && (
+                <div className="text-xs text-ink-3">依 {departBasis} 出發查詢班次</div>
+              )}
+              {routeOptions.map((opt, i) => (
+                <RouteOptionCard
+                  key={i}
+                  opt={opt}
+                  selected={i === previewIdx}
+                  busy={busy}
+                  onPreview={() => setPreviewIdx(i)}
+                  onPick={() => void pickRoute(opt)}
+                />
+              ))}
+            </div>
+          ) : (
+            !error && (
+              <div className="mb-4 rounded-lg bg-surface-2 px-3 py-[26px] text-center text-sm text-ink-3 shadow-1">
+                點上面的方式，列出可選的路線
+              </div>
+            )
+          )}
+          {!transport && canRoute && (
+            <Button variant="soft" block onClick={openNavigation}>
+              <Icon name="directions" size={17} /> 在 Google 地圖看路線
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={openEditor}
+            className="flex min-h-[50px] w-full items-center gap-3 border-b border-line text-left active:bg-surface-2"
+          >
+            <span className="flex w-[19px] flex-none justify-center text-ink-3">
+              <Icon name="route" size={17} />
+            </span>
+            <span className="min-w-0 flex-1 text-base">換交通方式或路線</span>
+            <Icon name="chevR" size={14} className="mr-1 flex-none text-ink-3" />
+          </button>
+          <LinkedDocs row docs={linkedDocs ?? []} onManage={() => setManageOpen(true)} />
+        </div>
+      )}
+
+      {/* 叫車 deep link（功能 13）：帶目的地座標跳轉外部平台（無下單 API）。只有開車那段用得到 */}
+      {toCoord && shownMode === 'drive' && (
+        <div className="mt-5">
+          <div className="mb-2 text-sm font-bold text-ink-3">叫車</div>
+          <div className="flex gap-2">
+            <RideButton label="Uber" onClick={() => openExternal(uberRideUrl(toCoord.lat, toCoord.lng, toItem.name))} />
+            <RideButton label="Grab" onClick={() => openExternal(grabUrl())} />
+          </div>
+        </div>
+      )}
+
+      {transport && !editing && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handleRemove}
+          className="mt-6 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-md bg-pink-soft text-base font-bold text-danger-ink active:scale-[0.98] disabled:opacity-50"
+        >
+          <Icon name="trash" size={16} /> 移除這段交通
+        </button>
+      )}
+    </TransitShell>
+  )
+}
+
+function modeTitle(t: Transport): string {
+  return t.mode === 'custom' ? transportLabel(t) : modeWord(t.mode)
+}
+
+function RideButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-md bg-primary-soft text-base font-bold text-primary-deep active:scale-[0.98]"
+    >
+      <Icon name="car" size={16} /> {label}
+    </button>
+  )
+}
+
+// 時間軸：大眾運輸逐段列出（步行、哪條線、哪站到哪站）；步行與開車的步驟只是一個個轉彎，合成一段
+function TransitTimeline({
+  transport: t,
+  fromName,
+  toName,
+  departMin,
+  arriveMin,
+}: {
+  transport: Transport
+  fromName: string
+  toName: string
+  departMin: number | null
+  arriveMin: number | null
+}) {
+  const minutes = transportMinutes(t)
+  const steps = t.mode === 'transit' && t.steps && t.steps.length > 0 ? t.steps : null
+  const dayShift =
+    departMin != null && arriveMin != null ? Math.floor(arriveMin / 1440) - Math.floor(departMin / 1440) : 0
+  const summary = [
+    // 只有一段時上面已經寫了時間，不重複
+    steps && minutes != null ? `共 ${formatDurationZh(minutes)}` : null,
+    t.distance_m ? `${(t.distance_m / 1000).toFixed(1)} 公里` : null,
+    t.cost_text,
+  ].filter(Boolean)
+
+  return (
+    <>
+      <TimelineGrid>
+        <TimelineStop time={formatMin(departMin) || '—'} name={fromName} />
+        <TimelineLeg>
+          <div className="flex min-w-0 flex-col gap-2 py-2">
+            {steps ? (
+              steps.map((s, i) => (
+                <Leg
+                  key={i}
+                  icon={stepIcon(s)}
+                  label={s.mode === 'transit' ? `${s.vehicle ?? ''} ${s.line ?? ''}`.trim() || '搭乘' : modeWord(s.mode)}
+                  minutes={s.duration_min}
+                >
+                  {s.mode === 'transit' && s.from && s.to && (
+                    <div className="mt-[2px] text-sm leading-[1.45] text-ink-2">
+                      {s.from} → {s.to}
+                      {s.num_stops != null && <span className="text-ink-3">（{s.num_stops} 站）</span>}
+                    </div>
+                  )}
+                </Leg>
+              ))
+            ) : (
+              <Leg icon={modeIcon(t.mode)} label={transportLabel(t)} minutes={minutes} />
+            )}
+          </div>
+        </TimelineLeg>
+        <TimelineStop time={formatMin(arriveMin) || '—'} dayShift={dayShift} name={toName} />
+      </TimelineGrid>
+      {summary.length > 0 && (
+        <div className="num mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-bold text-ink-2">
+          {summary.map((x) => (
+            <span key={x}>{x}</span>
+          ))}
+        </div>
+      )}
+      {t.notes && (
+        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">{t.notes}</div>
+      )}
+    </>
+  )
+}
+
+function Leg({
+  icon,
+  label,
+  minutes,
+  children,
+}: {
+  icon: IconName
+  label: string
+  minutes: number | null
+  children?: ReactNode
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-ink-2">
+        <span className="inline-flex min-w-0 items-center gap-[5px] rounded-sm bg-primary-soft px-[10px] py-[2px] text-primary-deep">
+          <Icon name={icon} size={13} className="flex-none" />
+          <span className="min-w-0 break-words">{label}</span>
+        </span>
+        {minutes != null && <span className="num">{formatDurationZh(minutes)}</span>}
+      </div>
+      {children}
     </div>
   )
 }
@@ -677,19 +668,6 @@ function TransitEmbedFallback({
   )
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center text-center">
-      <div className="num text-2xl font-extrabold leading-none text-primary-deep">{value}</div>
-      <div className="mt-1 text-xs font-bold text-ink-3">{label}</div>
-    </div>
-  )
-}
-
-function Divider() {
-  return <div className="w-px self-stretch bg-line" />
-}
-
 // 單一步驟文字：步行→「步行 N 分」；開車→「開車 N 分」；搭乘→「公車 87」等
 function stepLabel(s: TransitStep): string {
   if (s.mode === 'walk') return `步行 ${formatDurationZh(s.duration_min)}`
@@ -729,9 +707,10 @@ function RouteOptionCard({
             {opt.transfers > 0 ? ` · 轉乘 ${opt.transfers} 次` : ''}
           </span>
         </div>
-        <div className="mt-[6px] truncate text-sm text-ink-2">
-          {opt.steps.map(stepLabel).join(' → ')}
-        </div>
+        {/* 步行、開車的步驟只是一個個轉彎，列出來沒有資訊 */}
+        {opt.steps.some((s) => s.mode === 'transit') && (
+          <div className="mt-[6px] truncate text-sm text-ink-2">{opt.steps.map(stepLabel).join(' → ')}</div>
+        )}
       </button>
       {selected && (
         <button
@@ -743,30 +722,6 @@ function RouteOptionCard({
           <Icon name="check" size={15} /> 選這條路線
         </button>
       )}
-    </div>
-  )
-}
-
-function StepList({ steps }: { steps: TransitStep[] }) {
-  return (
-    <div className="mt-3 flex flex-col gap-[10px] rounded-lg bg-surface-2 p-3 shadow-1">
-      {steps.map((s, i) => (
-        <div key={i} className="flex items-start gap-2 text-sm">
-          <Icon
-            name={stepIcon(s)}
-            size={16}
-            className="mt-[1px] flex-none text-primary-deep"
-          />
-          <div className="min-w-0">
-            <div className="font-bold text-ink-2">{stepLabel(s)}</div>
-            {s.mode === 'transit' && s.from && s.to && (
-              <div className="text-xs text-ink-3">
-                {s.from} → {s.to}
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
     </div>
   )
 }

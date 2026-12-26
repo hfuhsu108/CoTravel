@@ -49,6 +49,7 @@ import {
   removeTransport,
   removeTransports,
   upsertTransport,
+  type FlightView,
 } from '../../lib/transports'
 import { ensureListsExist, listBookmarkLists, tagLabel } from '../../lib/bookmarkLists'
 import { logActivity } from '../../lib/activity'
@@ -81,6 +82,7 @@ import ListPickerSheet from '../../components/map/ListPickerSheet'
 import PoiPopup from '../../components/map/PoiPopup'
 import type { PoiDetails } from '../../lib/places'
 import DetailSheet from '../../components/map/detail/DetailSheet'
+import FlightDetail from '../../components/map/detail/FlightDetail'
 import TransitDetail, { type TransitSavePayload } from '../../components/map/detail/TransitDetail'
 import PlaceSearch, { type PickKind, type PickedPlace } from '../../components/map/PlaceSearch'
 import AddAreaSheet from '../../components/map/AddAreaSheet'
@@ -119,7 +121,7 @@ export default function MapTab() {
   const { tripId = '' } = useParams()
   const { user } = useAuth()
   const meId = user?.id ?? ''
-  const { ticks, members: liveMembers } = useTripRealtime()
+  const { ticks, members: liveMembers, people, bumpLocal } = useTripRealtime()
   const isWide = useIsWide() // 寬螢幕：地圖左側常駐 + 當日行程右欄（決策 1）
   const online = useOnline() // 階段 7：離線時改顯唯讀快取行程（地圖需網路）
 
@@ -642,6 +644,33 @@ export default function MapTab() {
   const editingTransport = transitEdit
     ? (transportByPair.get(`${transitEdit.fromId}|${transitEdit.toId}`) ?? null)
     : null
+  // 時間軸兩端：下一站抵達是手填時，改用「最晚離開」反推實際會到的時刻（時差已算在內），
+  // 否則會把使用者訂的時間誤寫成交通抵達時間
+  const transitTimes = useMemo(() => {
+    const f = transitFrom ? daySchedule.get(transitFrom.id) : undefined
+    const t = transitTo ? daySchedule.get(transitTo.id) : undefined
+    const depart = f?.departure ?? null
+    const arrive =
+      depart != null && t?.arrivalManual && t.arrival != null && f?.latestDeparture != null
+        ? depart + t.arrival - f.latestDeparture
+        : (t?.arrival ?? null)
+    return { depart, arrive }
+  }, [transitFrom, transitTo, daySchedule])
+  const flightViews = useMemo<FlightView[]>(
+    () =>
+      transports
+        .filter((t) => t.mode === 'flight')
+        .map((t) => ({
+          transport: t,
+          fromItem: items.find((i) => i.id === t.from_item_id) ?? null,
+          toItem: items.find((i) => i.id === t.to_item_id) ?? null,
+        })),
+    [transports, items],
+  )
+  const editingFlight =
+    editingTransport?.mode === 'flight'
+      ? (flightViews.find((f) => f.transport.id === editingTransport.id) ?? null)
+      : null
 
   // 以當天/書籤第一個座標當搜尋偏好（提升在地相關性）
   const mapBias = useMemo<google.maps.LatLngLiteral | undefined>(() => {
@@ -1133,6 +1162,16 @@ export default function MapTab() {
     logActivity(tripId, meId, 'transport_set', `設定了「${fromName} → ${toName}」的交通`)
   }
 
+  // 航班刪除走編輯表單：失敗要 throw，讓表單留著並顯示原因
+  async function handleDeleteFlight(flight: FlightView) {
+    const { id, flight_no } = flight.transport
+    await removeTransport(id)
+    setTransports((ts) => ts.filter((t) => t.id !== id))
+    setTransitEdit(null)
+    bumpLocal(['transports'])
+    logActivity(tripId, meId, 'transport_remove', `刪除了航班 ${flight_no ?? ''}`.trim())
+  }
+
   async function handleRemoveTransport(id: string) {
     try {
       // from/to 名稱要在刪除前反查
@@ -1334,6 +1373,11 @@ export default function MapTab() {
               onSelectItem={(it) => {
                 setSelectedItemId(it.id)
                 setPopupItemId(it.id)
+                setPoi(null)
+              }}
+              onFocusLeg={() => {
+                setSelectedItemId(null)
+                setPopupItemId(null)
                 setPoi(null)
               }}
               onMapClick={handleMapClick}
@@ -1582,12 +1626,29 @@ export default function MapTab() {
         )}
 
         {/* 交通詳情（畫面 3 TransitDetail）：相鄰 from→to 兩項目間的交通 */}
-        {transitEdit && transitFrom && transitTo && (
+        {editingFlight && trip && (
+          <FlightDetail
+            key={editingFlight.transport.id}
+            tripId={tripId}
+            meId={meId}
+            flight={editingFlight}
+            allFlights={flightViews}
+            tripStart={trip.start_date}
+            tripEnd={trip.end_date}
+            members={liveMembers.length > 0 ? liveMembers : trip.members}
+            people={people}
+            onClose={() => setTransitEdit(null)}
+            onChanged={() => bumpLocal(['items', 'transports', 'documents'])}
+            onDelete={() => handleDeleteFlight(editingFlight)}
+          />
+        )}
+        {transitEdit && transitFrom && transitTo && !editingFlight && (
           <TransitDetail
             fromItem={transitFrom}
             toItem={transitTo}
             transport={editingTransport}
-            meId={meId}
+            departMin={transitTimes.depart}
+            arriveMin={transitTimes.arrive}
             departAt={transitDepart?.at ?? null}
             departTz={transitDepart?.tz ?? null}
             onClose={() => setTransitEdit(null)}

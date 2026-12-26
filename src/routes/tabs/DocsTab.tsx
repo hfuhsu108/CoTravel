@@ -26,6 +26,7 @@ import UploadSheet from '../../components/docs/UploadSheet'
 import DocActionsSheet from '../../components/docs/DocActionsSheet'
 import NoteViewer from '../../components/docs/NoteViewer'
 import FlightCard from '../../components/docs/FlightCard'
+import { CopyToast, useCopyCode } from '../../components/docs/CopyToast'
 import FlightFormSheet from '../../components/docs/FlightFormSheet'
 import LodgingCard from '../../components/docs/LodgingCard'
 import LodgingFormSheet from '../../components/docs/LodgingFormSheet'
@@ -123,22 +124,7 @@ export default function DocsTab() {
   const [linkingLodging, setLinkingLodging] = useState<Lodging | null>(null) // 卡片「＋訂房單」
 
   // 訂位代號點了就複製：畫面上方短暫提示「已複製 XXX」
-  const [copied, setCopied] = useState<string | null>(null)
-  const copiedTimerRef = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(copiedTimerRef.current), [])
-  async function handleCopy(code: string) {
-    let msg: string
-    try {
-      await navigator.clipboard.writeText(code)
-      msg = `已複製 ${code}`
-    } catch {
-      // 剪貼簿被瀏覽器拒絕（非 https、權限）：代號字可長按選取
-      msg = '無法自動複製，請長按代號選取'
-    }
-    setCopied(msg)
-    window.clearTimeout(copiedTimerRef.current)
-    copiedTimerRef.current = window.setTimeout(() => setCopied(null), 1800)
-  }
+  const { copied, copyCode } = useCopyCode()
 
   useEffect(() => {
     let active = true
@@ -664,16 +650,7 @@ export default function DocsTab() {
         })}
       </div>
 
-      {copied && (
-        <div
-          role="status"
-          className="pointer-events-none fixed inset-x-0 top-[max(16px,env(safe-area-inset-top))] z-[60] flex justify-center px-4"
-        >
-          <span className="inline-flex items-center gap-[6px] rounded-md bg-ink px-4 py-[9px] text-sm font-bold text-white shadow-3">
-            <Icon name="check" size={14} /> {copied}
-          </span>
-        </div>
-      )}
+      <CopyToast message={copied} />
 
       {notice && (
         <div className="flex-none px-4 pb-[10px]">
@@ -845,7 +822,7 @@ export default function DocsTab() {
                             setEditingFlight(f)
                             setFlightFormOpen(true)
                           }}
-                          onCopy={(code) => void handleCopy(code)}
+                          onCopy={(code) => void copyCode(code)}
                           onViewTicket={() => {
                             const tk = flightTickets.get(f.transport.id)
                             if (tk) handleViewTicket(tk)
