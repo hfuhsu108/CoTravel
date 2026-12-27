@@ -25,7 +25,7 @@
 | 層 | 選用 |
 |---|---|
 | 前端 | PWA（建議 React + Vite，詳見 `docs/02`） |
-| 地圖 | Google Maps Platform（地圖 + 地點搜尋 + Directions 路線） |
+| 地圖 | Google Maps Platform（地圖 + 地點搜尋 + Directions 路線）；日本大眾運輸班次用 Transit API（非官方） |
 | 後端 / 資料庫 / 認證 / 即時同步 | Supabase（免費方案起步） |
 | 檔案儲存 | Supabase Storage（1GB，**儲存層做成可抽換**，未來可換 Cloudflare R2 10GB） |
 | 託管 | **GitHub Pages**（純靜態，免費；網址 `https://hfuhsu108.github.io/<repo>/`） |

@@ -4,12 +4,13 @@ import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import type { Item, TransitStep, Transport, TransportMode } from '../../../lib/types'
 import { displayName } from '../../../lib/itinerary'
 import { fetchDirectionsRoutes, type DirectionsMode, type RouteOption } from '../../../lib/directions'
+import { fetchJapanTransit, isWithinJapan, JAPAN_TRANSIT_SITE } from '../../../lib/japanTransit'
 import { uberRideUrl, grabUrl, openExternal } from '../../../lib/deeplinks'
 import { errMessage } from '../../../lib/errMessage'
 import { env } from '../../../lib/env'
 import { useOnline } from '../../../lib/useOnline'
 import { formatDurationZh, formatInstantZh } from '../../../lib/time'
-import { formatMin } from '../../../lib/schedule'
+import { formatMin, parseHHMM } from '../../../lib/schedule'
 import Icon, { type IconName } from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
@@ -99,8 +100,8 @@ export default function TransitDetail({
   const geometryLib = useMapsLibrary('geometry')
   const { tripId = '' } = useParams()
   const online = useOnline()
-  // 該地區 Directions 不提供大眾運輸（如日本）→ 改內嵌消費版地圖顯示轉乘
-  const [transitEmbed, setTransitEmbed] = useState(false)
+  // 改看內嵌消費版地圖的原因（null＝不顯示）：查無／日本班次服務連不上／使用者自己要對照
+  const [transitEmbed, setTransitEmbed] = useState<EmbedReason | null>(null)
 
   // 還沒設定的段落一打開就是選方式；已設定的先看結果
   const [editing, setEditing] = useState(!transport)
@@ -135,6 +136,7 @@ export default function TransitDetail({
       : null
   const toCoord =
     toItem.lat != null && toItem.lng != null ? { lat: toItem.lat, lng: toItem.lng } : null
+  const inJapan = !!fromCoord && !!toCoord && isWithinJapan(fromCoord, toCoord)
 
   // 選 Directions 模式：列出多條替代路線（功能 2），不自動存，待使用者挑選
   async function fetchRoutes(m: DirectionsMode) {
@@ -143,7 +145,7 @@ export default function TransitDetail({
     setError(null)
     setLoading(false)
     setRouteOptions([])
-    setTransitEmbed(false)
+    setTransitEmbed(null)
     if (!fromCoord || !toCoord) {
       setError('起點或終點缺少座標，無法計算路線')
       return
@@ -153,6 +155,24 @@ export default function TransitDetail({
       return
     }
     setLoading(true)
+    if (m === 'transit' && inJapan) {
+      try {
+        const opts = await fetchJapanTransit(geometryLib, fromCoord, toCoord, departAt, !!departAt && departMin != null)
+        if (seq !== fetchSeq.current) return
+        setRouteOptions(opts)
+        // 有排出發時間時，車程都從同一刻起算，最短的就是最早到的那班
+        const totals = opts.map((o) => o.duration_min)
+        setPreviewIdx(Math.max(0, totals.indexOf(Math.min(...totals))))
+        if (opts.length === 0) setTransitEmbed('none')
+      } catch (e) {
+        if (seq !== fetchSeq.current) return
+        console.error('[japanTransit]', e)
+        setTransitEmbed('failed')
+      } finally {
+        if (seq === fetchSeq.current) setLoading(false)
+      }
+      return
+    }
     try {
       // 有 place_id 用 placeId（Google 對到正式出入口，修正大型場所形心被導到錯站）
       const origin = fromItem.google_place_id ? { placeId: fromItem.google_place_id } : fromCoord
@@ -161,7 +181,7 @@ export default function TransitDetail({
       if (seq !== fetchSeq.current) return
       if (opts.length === 0) {
         // 大眾運輸查無：多半不是真的沒路線，而是該地區 Google 不開放 transit 給第三方 App
-        if (m === 'transit') setTransitEmbed(true)
+        if (m === 'transit') setTransitEmbed('none')
         else setError('找不到這段路線')
         return
       }
@@ -185,7 +205,7 @@ export default function TransitDetail({
     setLoading(false)
     setError(null)
     setRouteOptions([])
-    setTransitEmbed(false)
+    setTransitEmbed(null)
     setEditing(false)
   }
 
@@ -215,7 +235,7 @@ export default function TransitDetail({
     if (m === 'custom') {
       fetchSeq.current++
       setLoading(false)
-      setTransitEmbed(false)
+      setTransitEmbed(null)
       setMode('custom')
       setError(null)
       setRouteOptions([])
@@ -438,9 +458,12 @@ export default function TransitDetail({
             </div>
           ) : transitEmbed ? (
             <TransitEmbedFallback
+              reason={transitEmbed}
               url={embedTransitUrl(fromItem, toItem)}
               online={online}
               onUseCustom={() => selectMode('custom')}
+              onBack={routeOptions.length > 0 ? () => setTransitEmbed(null) : undefined}
+              onRetry={transitEmbed === 'failed' ? () => void fetchRoutes('transit') : undefined}
             />
           ) : routeOptions.length > 0 ? (
             // 多路線候選（功能 2）：挑一條
@@ -452,6 +475,16 @@ export default function TransitDetail({
               {mode === 'transit' && departBasis && (
                 <div className="text-xs text-ink-3">依 {departBasis} 出發查詢班次</div>
               )}
+              {mode === 'transit' && inJapan && (
+                <div className="text-xs leading-[1.6] text-ink-3">
+                  {departBasis ? '' : '出發時間已過或沒有日期，改以現在的時間查詢。'}
+                  班次來自
+                  <a href={JAPAN_TRANSIT_SITE} target="_blank" rel="noreferrer" className="underline">
+                    Transit API
+                  </a>
+                  ，非官方資料，搭車前請再確認。
+                </div>
+              )}
               {routeOptions.map((opt, i) => (
                 <RouteOptionCard
                   key={i}
@@ -462,6 +495,15 @@ export default function TransitDetail({
                   onPick={() => void pickRoute(opt)}
                 />
               ))}
+              {mode === 'transit' && inJapan && (
+                <button
+                  type="button"
+                  onClick={() => setTransitEmbed('compare')}
+                  className="min-h-[40px] w-full rounded-md border border-line text-sm font-bold text-ink-2 active:scale-[0.99]"
+                >
+                  沒有合適的？看 Google 地圖的路線
+                </button>
+              )}
             </div>
           ) : (
             !error && (
@@ -552,6 +594,10 @@ function TransitTimeline({
   const steps = t.mode === 'transit' && t.steps && t.steps.length > 0 ? t.steps : null
   const dayShift =
     departMin != null && arriveMin != null ? Math.floor(arriveMin / 1440) - Math.floor(departMin / 1440) : 0
+  // 班次是照當時的出發時間查的；之後改了行程時間，存下的班次就搭不上了
+  const lastArrive = steps ? parseHHMM(steps[steps.length - 1].arrive) : null
+  const drift = lastArrive != null && arriveMin != null ? (((arriveMin - lastArrive) % 1440) + 1440) % 1440 : 0
+  const outdated = Math.min(drift, 1440 - drift) > 2
   const summary = [
     // 只有一段時上面已經寫了時間，不重複
     steps && minutes != null ? `共 ${formatDurationZh(minutes)}` : null,
@@ -579,6 +625,16 @@ function TransitTimeline({
                       {s.num_stops != null && <span className="text-ink-3">（{s.num_stops} 站）</span>}
                     </div>
                   )}
+                  {s.mode === 'transit' && (s.depart || s.headsign) && (
+                    <div className="mt-[2px] text-sm leading-[1.45] text-ink-3">
+                      {s.depart && (
+                        <span className="num">
+                          {s.depart} 開、{s.arrive} 到
+                        </span>
+                      )}
+                      {s.headsign && `${s.depart ? '，' : ''}往 ${s.headsign}`}
+                    </div>
+                  )}
                 </Leg>
               ))
             ) : (
@@ -593,6 +649,11 @@ function TransitTimeline({
           {summary.map((x) => (
             <span key={x}>{x}</span>
           ))}
+        </div>
+      )}
+      {outdated && (
+        <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
+          行程時間改過，這個班次可能搭不上，請按「換交通方式或路線」重查
         </div>
       )}
       {t.notes && (
@@ -627,23 +688,53 @@ function Leg({
   )
 }
 
-// 大眾運輸查無路線時的替代顯示：內嵌消費版 Google 地圖（有日本等地的轉乘資料）＋轉去自定義填寫。
-// Directions API 拿不到數字，故時間/車資仍需使用者看著地圖填進「自定義」。
+type EmbedReason = 'none' | 'failed' | 'compare'
+
+const EMBED_REASON: Record<EmbedReason, string> = {
+  none: '這段查不到大眾運輸班次。',
+  failed: '日本班次服務現在連不上。',
+  compare: '',
+}
+
+// 查不到班次時的替代顯示：內嵌消費版 Google 地圖（有日本等地的轉乘資料）＋轉去自訂填寫。
+// 內嵌地圖拿不到數字，故時間/車資仍需使用者看著地圖填進「自訂」。
 function TransitEmbedFallback({
+  reason,
   url,
   online,
   onUseCustom,
+  onBack,
+  onRetry,
 }: {
+  reason: EmbedReason
   url: string | null
   online: boolean
   onUseCustom: () => void
+  onBack?: () => void
+  onRetry?: () => void
 }) {
+  const hint = online && url ? '以下是 Google 地圖的路線，時間與車資可填進「自訂」保存。' : ''
   return (
     <div className="mb-4">
-      <div className="mb-2 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.6] text-warn-ink">
-        查不到大眾運輸路線——這個地區（如日本）Google 不開放給第三方 App，或這段真的沒有班次。
-        {online && url ? '以下改用 Google 地圖顯示轉乘，時間與車資可填進「自訂」保存。' : ''}
-      </div>
+      {(onBack || onRetry) && (
+        <button
+          type="button"
+          onClick={onBack ?? onRetry}
+          className="mb-2 inline-flex min-h-[40px] items-center gap-[6px] rounded-md bg-primary-soft px-3 text-sm font-bold text-primary-deep active:scale-[0.98]"
+        >
+          {onBack ? '回到班次列表' : '重新查詢班次'}
+        </button>
+      )}
+      {(EMBED_REASON[reason] || hint) && (
+        <div
+          className={`mb-2 rounded-md px-3 py-2 text-sm leading-[1.6] ${
+            reason === 'compare' ? 'bg-surface-2 text-ink-2' : 'bg-warn-soft text-warn-ink'
+          }`}
+        >
+          {EMBED_REASON[reason]}
+          {hint}
+        </div>
+      )}
       {online && url ? (
         <iframe
           title="大眾運輸路線"
@@ -678,6 +769,13 @@ function stepLabel(s: TransitStep): string {
   return `${v}${line}${stops}`
 }
 
+function clockSpan({ depart, arrive }: { depart: string; arrive: string }): number {
+  return ((parseHHMM(arrive) ?? 0) - (parseHHMM(depart) ?? 0) + 1440) % 1440
+}
+
+// 走這麼久，多半是當地巴士沒收錄在班次資料裡（如京都市巴士）
+const LONG_WALK_MIN = 25
+
 function RouteOptionCard({
   opt,
   selected,
@@ -697,19 +795,26 @@ function RouteOptionCard({
       className={`rounded-lg border bg-surface p-3 shadow-1 ${selected ? 'border-primary' : 'border-line'}`}
     >
       <button type="button" onClick={onPreview} className="w-full text-left">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
           <span className="num text-lg font-extrabold text-primary-deep">
-            {formatDurationZh(opt.duration_min)}
+            {opt.clock ? `${opt.clock.depart}–${opt.clock.arrive}` : formatDurationZh(opt.duration_min)}
           </span>
           <span className="num text-sm font-bold text-ink-3">
-            {km} 公里
+            {opt.clock ? formatDurationZh(clockSpan(opt.clock)) : `${km} 公里`}
             {opt.cost_text ? ` · ${opt.cost_text}` : ''}
             {opt.transfers > 0 ? ` · 轉乘 ${opt.transfers} 次` : ''}
           </span>
         </div>
         {/* 步行、開車的步驟只是一個個轉彎，列出來沒有資訊 */}
         {opt.steps.some((s) => s.mode === 'transit') && (
-          <div className="mt-[6px] truncate text-sm text-ink-2">{opt.steps.map(stepLabel).join(' → ')}</div>
+          <div className={`mt-[6px] text-sm leading-[1.5] text-ink-2 ${selected ? '' : 'truncate'}`}>
+            {opt.steps.map(stepLabel).join(' → ')}
+          </div>
+        )}
+        {(opt.walk_min ?? 0) >= LONG_WALK_MIN && (
+          <div className="mt-[6px] rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
+            要走 {formatDurationZh(opt.walk_min)}，可能有巴士沒收錄，建議對照 Google 地圖
+          </div>
         )}
       </button>
       {selected && (

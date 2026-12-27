@@ -59,6 +59,7 @@ const PRIVACY: Section[] = [
     body: [
       'Supabase：登入、資料庫與檔案存放。',
       'Google 地圖：顯示地圖、搜尋地點與規劃路線。你搜尋的文字、地圖位置，以及行程中的地點會傳給 Google。',
+      'Transit API（transit.ls8h.com）：查日本大眾運輸班次的非官方服務。查詢時會傳送起點與終點的座標、出發日期和時間，也會得知你的 IP 位址。',
       'Google Fonts 與 GitHub Pages：載入字型與 App 本身，會得知你的 IP 位址。',
       '瀏覽器的推播服務（例如 Google、Apple）：開啟提醒後用來傳送通知。',
     ],

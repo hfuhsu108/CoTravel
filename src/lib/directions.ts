@@ -14,6 +14,9 @@ export interface RouteOption {
   encodedPath: string // google encoded polyline（畫真實路線用）
   steps: TransitStep[] // 步行/搭乘步驟（顯示轉乘與公車號）
   transfers: number // 轉乘次數（搭乘段數 - 1，下限 0）
+  // 以下只有查得到班次的路線才有（日本）
+  clock?: { depart: string; arrive: string } // 當地 HH:MM
+  walk_min?: number // 全程步行分鐘
 }
 
 function travelModeOf(mode: DirectionsMode): google.maps.TravelMode {
