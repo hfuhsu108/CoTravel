@@ -18,7 +18,7 @@ import { DurationPanel, PickerTrigger } from '../../ui/DateTimePickers'
 import { TimelineGrid, TimelineLeg, TimelineStop } from '../../ui/Timeline'
 import LinkedDocs from '../../docs/LinkedDocs'
 import DocLinkSheet from '../../docs/DocLinkSheet'
-import { modeIcon, modeWord, stepIcon, transportLabel, transportMinutes } from '../transitMeta'
+import { boardingOf, missesBoarding, modeIcon, modeWord, stepIcon, transportLabel, transportMinutes } from '../transitMeta'
 import RoutePreviewMap from '../RoutePreviewMap'
 import { TransitShell, useTransportDocs } from './TransitShell'
 
@@ -177,7 +177,9 @@ export default function TransitDetail({
       // 有 place_id 用 placeId（Google 對到正式出入口，修正大型場所形心被導到錯站）
       const origin = fromItem.google_place_id ? { placeId: fromItem.google_place_id } : fromCoord
       const destination = toItem.google_place_id ? { placeId: toItem.google_place_id } : toCoord
-      const opts = await fetchDirectionsRoutes(routesLib, geometryLib, origin, destination, m, departAt)
+      const opts = await fetchDirectionsRoutes(
+        routesLib, geometryLib, origin, destination, m, departAt, !!departAt && departMin != null,
+      )
       if (seq !== fetchSeq.current) return
       if (opts.length === 0) {
         // 大眾運輸查無：多半不是真的沒路線，而是該地區 Google 不開放 transit 給第三方 App
@@ -577,13 +579,16 @@ function RideButton({ label, onClick }: { label: string; onClick: () => void }) 
 }
 
 // 時間軸：大眾運輸逐段列出（步行、哪條線、哪站到哪站）；步行與開車的步驟只是一個個轉彎，合成一段
-function TransitTimeline({
+// 離線行程也用這一份，兩邊看到的班次才會一致
+export function TransitTimeline({
   transport: t,
   fromName,
   toName,
   departMin,
   arriveMin,
+  offline = false,
 }: {
+  offline?: boolean // 離線沒有「換交通方式」可按，改提示連線後再查
   transport: Transport
   fromName: string
   toName: string
@@ -594,11 +599,15 @@ function TransitTimeline({
   const steps = t.mode === 'transit' && t.steps && t.steps.length > 0 ? t.steps : null
   const dayShift =
     departMin != null && arriveMin != null ? Math.floor(arriveMin / 1440) - Math.floor(departMin / 1440) : 0
-  // 班次是照當時的出發時間查的；之後改了行程時間，存下的班次就搭不上了
+  // 班次是照當時的出發時間查的；之後改了行程時間，晚走會錯過車，早走則還搭得上、但推算的抵達時間不準
+  const ride = boardingOf(t)
+  const missed = ride != null && missesBoarding(departMin, ride)
   const lastArrive = steps ? parseHHMM(steps[steps.length - 1].arrive) : null
   const drift = lastArrive != null && arriveMin != null ? (((arriveMin - lastArrive) % 1440) + 1440) % 1440 : 0
-  const outdated = Math.min(drift, 1440 - drift) > 2
+  const shifted = !missed && Math.min(drift, 1440 - drift) > 2
+  const recheck = offline ? '連線後請重查' : '請按「換交通方式或路線」重查'
   const summary = [
+    ride ? `最晚 ${formatMin(ride.leave)} 出發` : null,
     // 只有一段時上面已經寫了時間，不重複
     steps && minutes != null ? `共 ${formatDurationZh(minutes)}` : null,
     t.distance_m ? `${(t.distance_m / 1000).toFixed(1)} 公里` : null,
@@ -651,9 +660,19 @@ function TransitTimeline({
           ))}
         </div>
       )}
-      {outdated && (
+      {ride && missed && (
         <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
-          行程時間改過，這個班次可能搭不上，請按「換交通方式或路線」重查
+          {formatMin(departMin)} 才離開，趕不上 {formatMin(ride.board)} 的車，{recheck}
+        </div>
+      )}
+      {ride && shifted && (
+        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">
+          行程時間改過。{formatMin(ride.board)} 的車還趕得上，搭這班是 {formatMin(lastArrive)} 到；想找更早的車，{recheck}
+        </div>
+      )}
+      {t.mode === 'transit' && !ride && (
+        <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">
+          這段沒有存下發車時刻，時間是用車程估的，搭車前請再查班次
         </div>
       )}
       {t.notes && (

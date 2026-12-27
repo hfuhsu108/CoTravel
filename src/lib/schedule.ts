@@ -121,3 +121,17 @@ export function computeDaySchedule(
 
   return out
 }
+
+// 一段交通的兩端時刻（交通詳情與離線明細共用）：下一站抵達是手填時，改用「最晚離開」反推實際會到的時刻
+// （時差已算在內），否則會把使用者訂的時間誤寫成交通抵達時間
+export function transitEnds(
+  from: EffTime | undefined,
+  to: EffTime | undefined,
+): { depart: number | null; arrive: number | null } {
+  const depart = from?.departure ?? null
+  const arrive =
+    depart != null && to?.arrivalManual && to.arrival != null && from?.latestDeparture != null
+      ? depart + to.arrival - from.latestDeparture
+      : (to?.arrival ?? null)
+  return { depart, arrive }
+}

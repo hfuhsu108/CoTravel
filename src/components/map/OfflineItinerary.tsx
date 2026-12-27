@@ -1,8 +1,9 @@
-import { Fragment, useLayoutEffect, useMemo, useRef } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import DayTabs from './DayTabs'
 import TripHeader from '../TripHeader'
 import type { AreaCandidate, Day, Item, Transport, TripWithMembers } from '../../lib/types'
-import { computeDaySchedule } from '../../lib/schedule'
+import { displayName } from '../../lib/itinerary'
+import { computeDaySchedule, transitEnds } from '../../lib/schedule'
 import { tzForCoords } from '../../lib/time'
 import Icon from '../Icon'
 import { formatSyncTime } from '../../lib/date'
@@ -10,6 +11,7 @@ import PlaceCard from './cards/PlaceCard'
 import AreaCard from './cards/AreaCard'
 import TransitRow from './TransitRow'
 import { flightDepartMin } from './transitMeta'
+import { TransitTimeline } from './detail/TransitDetail'
 
 interface OfflineItineraryProps {
   trip: TripWithMembers | null
@@ -23,6 +25,9 @@ interface OfflineItineraryProps {
   // 瀏覽器說在線、但讀不到資料時改用的快照時間；null＝真的離線
   snapshotAt: string | null
   onRetry?: () => void
+  // 當天警示由 MapTab 算好傳入，和線上同一份
+  warningsByItem: Map<string, string[]>
+  warningCount: number
 }
 
 // 唯讀，互動回呼全給 no-op（離線不寫資料、不開即時地圖/路線）
@@ -41,7 +46,10 @@ export default function OfflineItinerary({
   onSelectDay,
   snapshotAt,
   onRetry,
+  warningsByItem,
+  warningCount,
 }: OfflineItineraryProps) {
+  const [openTransitId, setOpenTransitId] = useState<string | null>(null)
   const candidatesByItem = useMemo(() => {
     const m = new Map<string, AreaCandidate[]>()
     for (const c of candidates) {
@@ -127,6 +135,11 @@ export default function OfflineItinerary({
                 <Icon name="cloudoff" size={13} /> 離線模式：以下為已快取行程（唯讀），地圖需網路
               </span>
             )}
+            {warningCount > 0 && (
+              <div className="mt-2 inline-flex items-center gap-1 rounded-sm bg-warn-soft px-[8px] py-[2px] text-xs font-bold text-warn-ink">
+                <Icon name="warn" size={11} /> {warningCount} 個行程警示
+              </div>
+            )}
           </div>
         </>
       )}
@@ -152,7 +165,7 @@ export default function OfflineItinerary({
           </div>
         ) : (
           // 唯讀：離線可以看、修改才停用。區域仍可展開看候選店家（勾選框唯讀）；
-          // 交通列與卡片不傳點擊處理，改為不可點的樣式，而非整段 pointer-events-none
+          // 有存轉乘步驟的大眾運輸可在原地展開。其餘交通列與卡片不傳點擊處理，改為不可點的樣式，而非整段 pointer-events-none
           // ——那樣連展開都被擋掉，鍵盤卻還能觸發，兩種操作結果不一致（Codex 2026-12-16）
           <div className="flex flex-col gap-2">
             {dayItems.map((it, idx) => {
@@ -162,6 +175,9 @@ export default function OfflineItinerary({
               const transport = showTransit
                 ? (transportByPair.get(`${it.id}|${next.id}`) ?? null)
                 : null
+              const hasSteps = transport?.mode === 'transit' && !!transport.steps?.length
+              const expanded = hasSteps && openTransitId === transport.id
+              const ends = transitEnds(daySchedule.get(it.id), next && daySchedule.get(next.id))
               return (
                 <Fragment key={it.id}>
                   {it.type === 'area' ? (
@@ -178,14 +194,31 @@ export default function OfflineItinerary({
                       n={numberOf.get(it.id) ?? 0}
                       selected={false}
                       eff={daySchedule.get(it.id)}
+                      warnings={warningsByItem.get(it.id)}
+                      allWarnings
                       flightDepart={flightDepartMin(transport)}
                     />
                   )}
                   {showTransit && (
                     <TransitRow
                       transport={transport}
+                      departMin={daySchedule.get(it.id)?.departure ?? null}
                       latestDeparture={daySchedule.get(it.id)?.latestDeparture ?? null}
+                      onClick={hasSteps ? () => setOpenTransitId(expanded ? null : transport.id) : undefined}
+                      expanded={hasSteps ? expanded : undefined}
                     />
+                  )}
+                  {expanded && (
+                    <div className="rounded-lg bg-surface p-4 shadow-1">
+                      <TransitTimeline
+                        transport={transport}
+                        fromName={displayName(it)}
+                        toName={displayName(next)}
+                        departMin={ends.depart}
+                        arriveMin={ends.arrive}
+                        offline
+                      />
+                    </div>
                   )}
                 </Fragment>
               )

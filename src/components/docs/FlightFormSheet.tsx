@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
-import { addItem, listDays, moveItemToDay, updateItem } from '../../lib/itinerary'
+import { addItem, listDays, listItems, moveItemToDay, updateItem } from '../../lib/itinerary'
 import { bookingRefsOf, upsertTransport, type FlightView } from '../../lib/transports'
 import { uploadDocument, linkDocumentToTransport } from '../../lib/documents'
 import { tryCacheDocument } from '../../lib/documentView'
@@ -9,7 +9,7 @@ import { tzForCoords, tzLabel, tzOffsetDiffLabel, spanMinutes, formatDurationZh 
 import { addDays, formatDateParen } from '../../lib/date'
 import { env } from '../../lib/env'
 import { errMessage, rawMessage } from '../../lib/errMessage'
-import type { BookingRef, Transport, TripMemberWithProfile, TripPerson } from '../../lib/types'
+import type { BookingRef, Day, Transport, TripMemberWithProfile, TripPerson } from '../../lib/types'
 import Sheet, { confirmDiscard, SheetCloseButton } from '../ui/Sheet'
 import Field, { inputClassName } from '../ui/Field'
 import Button from '../ui/Button'
@@ -178,26 +178,54 @@ export default function FlightFormSheet({
     null,
   )
 
-  // 改期（Codex 2026-12-16 晚間複審 #1）：原本只改時間，機場留在舊日期那天，地圖與文件匣指向不同天。
-  // 只在該端「日期真的變了」才移，只改代號、備註時不動使用者手排的位置；
+  // 編輯時：兩端機場目前排在哪一天。整趟旅程改期只移動每日行程、不動票面日期，兩邊會差幾天，
+  // 要先讓使用者看到存檔會把機場排回去
+  const [placement, setPlacement] = useState<{ days: Day[]; dep: string | null; arr: string | null } | null>(null)
+  useEffect(() => {
+    if (!t) return
+    let active = true
+    Promise.all([listDays(tripId), listItems(tripId)])
+      .then(([days, items]) => {
+        if (!active) return
+        const dayOf = (id: string) => items.find((i) => i.id === id)?.day_id ?? null
+        setPlacement({ days, dep: dayOf(t.from_item_id), arr: dayOf(t.to_item_id) })
+      })
+      .catch((e) => console.warn('[FlightForm] 讀取機場目前的日期失敗，不顯示重排說明', e))
+    return () => {
+      active = false
+    }
+  }, [t, tripId])
+
+  const placedDate = (dayId: string | null) => placement?.days.find((d) => d.id === dayId)?.date ?? null
+  const inTrip = (date: string) => placement?.days.some((d) => d.date === date) ?? false
+  const offTicket = [
+    { name: depAirport?.name, on: placedDate(placement?.dep ?? null), to: departDate },
+    { name: arrAirport?.name, on: placedDate(placement?.arr ?? null), to: arriveDate },
+  ].flatMap(({ name, on, to }) => (name && on && to && on !== to && inTrip(to) ? [{ name, on, to }] : []))
+
+  // 機場排在票面日期那天（Codex 2026-12-16 晚間複審 #1、2026-12-28）。看「現在排在哪天」而不是
+  // 「表單有沒有改日期」：旅程改期後票沒改，日期欄沒變、機場卻已經跟著每日行程移走。
+  // 已在正確那天就不動，保留使用者手排的順序；移回書籤的，日期有改才排回行程；
   // 新日期不在旅程範圍內就留在原位（不擋存檔）。出發機場接當天末位；
   // 抵達機場：與出發同一天就接在出發之後（末位），隔天以後抵達才插在當天最前（一落地就是第一站）。
-  async function moveAirportsIfRescheduled(prev: Transport, depItemId: string, arrItemId: string) {
-    const oldDep = prev.depart_local?.slice(0, 10) ?? ''
-    const oldArr = prev.arrive_local?.slice(0, 10) ?? ''
+  async function alignAirportsToTicket(prev: Transport, depItemId: string, arrItemId: string) {
     const newDep = departLocal.slice(0, 10)
     const newArr = arriveLocal.slice(0, 10)
-    if (oldDep === newDep && oldArr === newArr) return
-    const days = await listDays(tripId)
-    const dayOf = (date: string) => days.find((d) => d.date === date)?.id ?? null
-    if (oldDep !== newDep) {
-      const dayId = dayOf(newDep)
-      if (dayId) await moveItemToDay(depItemId, dayId, 'end')
+    const [days, items] = await Promise.all([listDays(tripId), listItems(tripId)])
+    const targetOf = (itemId: string, oldDate: string | undefined, newDate: string): string | null => {
+      const target = days.find((d) => d.date === newDate)?.id ?? null
+      const current = items.find((i) => i.id === itemId)?.day_id ?? null
+      if (!target || target === current) return null
+      return current === null && oldDate === newDate ? null : target
     }
-    if (oldArr !== newArr) {
-      const dayId = dayOf(newArr)
-      if (dayId) await moveItemToDay(arrItemId, dayId, newArr === newDep ? 'end' : 'head')
+    const depTarget = targetOf(depItemId, prev.depart_local?.slice(0, 10), newDep)
+    let arrTarget = targetOf(arrItemId, prev.arrive_local?.slice(0, 10), newArr)
+    // 同一天起降、只有出發機場要移：它會接在末位，抵達機場也要跟著往後，否則變成先降落才起飛
+    if (depTarget && !arrTarget && newArr === newDep && items.find((i) => i.id === arrItemId)?.day_id === depTarget) {
+      arrTarget = depTarget
     }
+    if (depTarget) await moveItemToDay(depItemId, depTarget, 'end')
+    if (arrTarget) await moveItemToDay(arrItemId, arrTarget, newArr === newDep ? 'end' : 'head')
   }
 
   async function handleSubmit() {
@@ -214,13 +242,13 @@ export default function FlightFormSheet({
       let arrTz = arriveTz
 
       if (isEdit && t) {
-        // 編輯：機場固定；更新兩端 item 的時間，日期有改就把機場移到新日期那天
+        // 編輯：機場固定；更新兩端 item 的時間，機場不在票面那天就移過去
         fromId = t.from_item_id
         toId = t.to_item_id
         // 出發機場：起飛＝離開時間；抵達機場：降落＝抵達時間
         await updateItem(fromId, { departure_time: departLocal.slice(11, 16) })
         await updateItem(toId, { scheduled_time: arriveLocal.slice(11, 16) })
-        await moveAirportsIfRescheduled(t, fromId, toId)
+        await alignAirportsToTicket(t, fromId, toId)
       } else if (createdItemsRef.current) {
         // 前次送出已建好機場 item 但後續步驟失敗：複用並同步時間，不重複建點
         fromId = createdItemsRef.current.depId
@@ -343,6 +371,16 @@ export default function FlightFormSheet({
 
           {/* overflow-x-hidden：任何子項算錯寬度時也不讓整張表單左右晃（原本右側被切掉） */}
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+            {offTicket.length > 0 && (
+              <div className="mb-4 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.6] text-warn-ink">
+                {offTicket.map((o) => (
+                  <div key={`${o.name}-${o.to}`}>
+                    行程把{o.name}排在 {formatDateParen(o.on)}，按儲存會移到 {formatDateParen(o.to)}
+                  </div>
+                ))}
+                票也改期了的話，請先改下面的日期。
+              </div>
+            )}
             <Field label="航班編號">
               <input
                 value={flightNo}

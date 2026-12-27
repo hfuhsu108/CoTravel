@@ -144,7 +144,7 @@ export interface TransitStep {
   to: string | null // 下車站名
   num_stops: number | null // 經過站數
   duration_min: number // 此步驟分鐘
-  // 以下只有查得到班次的路線才有（日本）；舊資料與 Google 路線沒有
+  // 以下只有依排定的出發時間查班次才有；沒排時間、改用現在查、2026-12-28 前存的 Google 路線沒有
   depart?: string // 當地 HH:MM
   arrive?: string
   headsign?: string | null // 往哪個方向

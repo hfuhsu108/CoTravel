@@ -3,14 +3,17 @@ import { formatMin } from '../../lib/schedule'
 import Icon from '../Icon'
 import { formatDurationZh } from '../../lib/time'
 import { daysBetween } from '../../lib/date'
-import { modeWord, transportIcon, transportLabel, transportMinutes } from './transitMeta'
+import { boardingOf, missesBoarding, modeWord, transportIcon, transportLabel, transportMinutes } from './transitMeta'
 
 interface TransitRowProps {
   transport: Transport | null // null = 尚未設定這段交通
+  departMin?: number | null // 前一站排定的離開時刻：判斷趕不趕得上存下的班次
   latestDeparture?: number | null // 為趕上下一站手填抵達，前一站最晚出發時刻（功能 5）
   // 不傳＝唯讀（離線）：改成純文字列，不放箭頭、不可聚焦；沒設定的段落整列不顯示，
   // 免得看起來能點卻打不開（Codex 2026-12-16）
   onClick?: () => void
+  // 離線才傳：點了在原地展開班次明細，不開詳情頁
+  expanded?: boolean
 }
 
 function FlightTimes({ transport: t }: { transport: Transport }) {
@@ -29,7 +32,7 @@ function FlightTimes({ transport: t }: { transport: Transport }) {
 
 // 相鄰兩項目間的交通列（畫面 2，對照設計稿 TransitRow）。
 // 左側虛線豎條銜接上下卡；已設定顯示模式＋時間，未設定顯示淡色「加交通」。
-export default function TransitRow({ transport, latestDeparture, onClick }: TransitRowProps) {
+export default function TransitRow({ transport, departMin, latestDeparture, onClick, expanded }: TransitRowProps) {
   const configured = transport !== null
   const minutes = transport ? transportMinutes(transport) : null
   const time = minutes != null ? formatDurationZh(minutes) : null
@@ -39,13 +42,15 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
   const head = transport?.mode === 'transit' ? word : label
   const route = transport?.mode === 'transit' && label !== word ? label : null
   const isFlight = transport?.mode === 'flight'
+  // 有班次就以那班車為準：用下一站時間反推的「最晚」不知道車已經開走（Codex 2026-12-28）
+  const ride = boardingOf(transport)
   const readOnly = !onClick
   if (readOnly && !configured) return null
   const Root = readOnly ? 'div' : 'button'
 
   return (
     <Root
-      {...(readOnly ? {} : { type: 'button' as const, onClick })}
+      {...(readOnly ? {} : { type: 'button' as const, onClick, 'aria-expanded': expanded })}
       className="relative ml-[19px] flex w-[calc(100%-19px)] items-center gap-[30px] bg-transparent px-3 py-[7px] text-left"
     >
       {/* 虛線豎條：對齊上下兩張卡的縮圖中心，從交通圖示後面穿過 */}
@@ -70,12 +75,25 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
               {isFlight && <FlightTimes transport={transport} />}
               {time && !isFlight && <span className="num text-sm font-bold text-ink-2">{time}</span>}
               {/* 航班的最晚出發就是起飛時間，再寫一次只會讓人以為有兩個時間 */}
-              {latestDeparture != null && !isFlight && (
+              {ride ? (
                 <span className="num text-xs font-bold text-warn-ink">
-                  最晚 {formatMin(latestDeparture)} 出發
+                  最晚 {formatMin(ride.leave)} 出發，{formatMin(ride.board)} 開車
                 </span>
+              ) : (
+                latestDeparture != null &&
+                !isFlight && (
+                  <span className="num text-xs font-bold text-warn-ink">
+                    {/* 沒存班次的大眾運輸只能用車程估，那個時刻不一定有車 */}
+                    最晚{transport?.mode === 'transit' ? '約' : ''} {formatMin(latestDeparture)} 出發
+                  </span>
+                )
               )}
             </span>
+            {ride && missesBoarding(departMin, ride) && (
+              <span className="num text-xs font-bold leading-[1.4] text-danger-ink">
+                {formatMin(departMin)} 才離開，趕不上這班車，{expanded === undefined ? '請重查' : '連線後請重查'}
+              </span>
+            )}
             {(route || (isFlight && time) || transport.cost_text) && (
               // 各段分開放：用「·」串接時，換行會讓點落單在行首
               <span className="flex flex-wrap gap-x-2 text-xs leading-[1.4] text-ink-3">
@@ -97,7 +115,11 @@ export default function TransitRow({ transport, latestDeparture, onClick }: Tran
       {!configured && <span className="flex-1" />}
       {!readOnly && (
         <span className="flex flex-none text-ink-3">
-          <Icon name="chevR" size={15} />
+          <Icon
+            name={expanded === undefined ? 'chevR' : 'chevD'}
+            size={15}
+            className={expanded ? 'rotate-180' : undefined}
+          />
         </span>
       )}
     </Root>

@@ -32,6 +32,7 @@ import {
   removeFromBookmarks,
   restoreItems,
   restorePlacement,
+  undoAddedItem,
   copyCandidates,
   listItemDocLinks,
   type ItemDocLink,
@@ -54,7 +55,7 @@ import {
 import { ensureListsExist, listBookmarkLists, tagLabel } from '../../lib/bookmarkLists'
 import { logActivity } from '../../lib/activity'
 import { tzForCoords, instantFromDayMinutes } from '../../lib/time'
-import { computeDaySchedule } from '../../lib/schedule'
+import { computeDaySchedule, transitEnds } from '../../lib/schedule'
 import { computeDayWarnings } from '../../lib/scheduleWarnings'
 import { useTripRealtime } from '../../lib/tripRealtime'
 import { errMessage } from '../../lib/errMessage'
@@ -491,8 +492,9 @@ export default function MapTab() {
         flightArrivalItemIds,
         currentDay?.date ?? null,
         tripTz,
+        transports.filter((t) => t.mode === 'flight'),
       ),
-    [dayItems, transportByPair, daySchedule, flightArrivalItemIds, currentDay?.date, tripTz],
+    [dayItems, transportByPair, daySchedule, flightArrivalItemIds, currentDay?.date, tripTz, transports],
   )
   const dayWarningCount = useMemo(() => {
     let n = 0
@@ -644,18 +646,14 @@ export default function MapTab() {
   const editingTransport = transitEdit
     ? (transportByPair.get(`${transitEdit.fromId}|${transitEdit.toId}`) ?? null)
     : null
-  // 時間軸兩端：下一站抵達是手填時，改用「最晚離開」反推實際會到的時刻（時差已算在內），
-  // 否則會把使用者訂的時間誤寫成交通抵達時間
-  const transitTimes = useMemo(() => {
-    const f = transitFrom ? daySchedule.get(transitFrom.id) : undefined
-    const t = transitTo ? daySchedule.get(transitTo.id) : undefined
-    const depart = f?.departure ?? null
-    const arrive =
-      depart != null && t?.arrivalManual && t.arrival != null && f?.latestDeparture != null
-        ? depart + t.arrival - f.latestDeparture
-        : (t?.arrival ?? null)
-    return { depart, arrive }
-  }, [transitFrom, transitTo, daySchedule])
+  const transitTimes = useMemo(
+    () =>
+      transitEnds(
+        transitFrom ? daySchedule.get(transitFrom.id) : undefined,
+        transitTo ? daySchedule.get(transitTo.id) : undefined,
+      ),
+    [transitFrom, transitTo, daySchedule],
+  )
   const flightViews = useMemo<FlightView[]>(
     () =>
       transports
@@ -770,8 +768,8 @@ export default function MapTab() {
     }
   }
 
-  async function undoAdd(added: Item) {
-    await removeItem(added.id)
+  async function undoAdd(added: Item, copiedCandidates: AreaCandidate[] = []) {
+    await undoAddedItem(added, copiedCandidates)
     setItems((its) => its.filter((i) => i.id !== added.id))
     setCandidates((cs) => cs.filter((c) => c.item_id !== added.id))
     logActivity(tripId, meId, 'item_remove', `移除了「${displayName(added)}」`)
@@ -987,10 +985,11 @@ export default function MapTab() {
         tags: g.tags,
       })
       setItems((its) => [...its, newItem])
+      let copied: AreaCandidate[] = []
       if (src.type === 'area') {
         // 區域連同候選店家一起帶過去，和「複製」一致；地點已建好，候選失敗只報錯不回滾
         try {
-          const copied = await copyCandidates(
+          copied = await copyCandidates(
             candidates.filter((c) => c.item_id === src.id),
             newItem.id,
           )
@@ -1002,7 +1001,7 @@ export default function MapTab() {
       setCurrentDayId(dayId)
       logActivity(tripId, meId, 'item_add', `把「${displayName(src)}」也排進 ${dayLabelOf(dayId)}`)
       notify(`已排入 ${dayLabelOf(dayId)}：${displayName(src)}`, async () => {
-        await undoAdd(newItem)
+        await undoAdd(newItem, copied)
         setCurrentDayId(currentDayId)
       })
     } catch (e) {
@@ -1294,6 +1293,8 @@ export default function MapTab() {
         transports={transports}
         currentDayId={currentDayId}
         onSelectDay={selectDay}
+        warningsByItem={dayWarnings}
+        warningCount={dayWarningCount}
       />
     )
   }

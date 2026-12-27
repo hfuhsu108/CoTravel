@@ -285,6 +285,49 @@ export async function removeItem(id: string): Promise<void> {
   if (error) throw error
 }
 
+// 使用者會改到的欄位。背景補上的（照片、類型、營業時間）與順序不算，免得沒人動過卻不給復原
+const EDITABLE = [
+  'day_id', 'status', 'type', 'name', 'alias', 'scheduled_time', 'departure_time', 'stay_minutes',
+  'time_slot', 'radius_m', 'tags', 'is_bookmarked', 'notes',
+] as const satisfies readonly (keyof Item)[]
+
+// 「復原」新增（加入行程、再排一天、複製）：這幾秒內旅伴已經移動、填寫或掛上東西就保留，不刪
+// （Codex 2026-12-28）。candidates＝新增當下一起帶過去的候選店家
+export async function undoAddedItem(added: Item, candidates: AreaCandidate[] = []): Promise<void> {
+  const id = added.id
+  const [item, cands, docs, from, to, reminders] = await Promise.all([
+    supabase.from('items').select('*').eq('id', id).maybeSingle(),
+    supabase.from('area_candidates').select('*').eq('item_id', id),
+    supabase.from('document_items').select('document_id').eq('item_id', id),
+    supabase.from('transports').select('id').eq('from_item_id', id),
+    supabase.from('transports').select('id').eq('to_item_id', id),
+    supabase.from('reminders').select('id').eq('target_type', 'item').eq('target_id', id),
+  ])
+  const failed = [item, cands, docs, from, to, reminders].find((r) => r.error)
+  if (failed?.error) throw failed.error
+
+  const kept = new Error(`「${displayName(added)}」剛被改過或刪除，沒有復原`)
+  const now = item.data as Item | null
+  if (!now) throw kept
+  const same = (a: unknown, b: unknown) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
+  const candKey = (cs: AreaCandidate[]) =>
+    cs.map((c) => JSON.stringify([c.id, c.name, c.chosen, c.notes ?? null])).sort().join()
+  const untouched =
+    EDITABLE.every((k) => same(now[k], added[k])) &&
+    candKey((cands.data ?? []) as AreaCandidate[]) === candKey(candidates) &&
+    [docs, from, to, reminders].every((r) => (r.data ?? []).length === 0)
+  if (!untouched) throw kept
+
+  // 刪除條件再帶一次最常被改的欄位：檢查完到刪除之間旅伴剛好移動或寫備註，也不會誤刪
+  let del = supabase.from('items').delete().eq('id', id)
+  del = added.day_id === null ? del.is('day_id', null) : del.eq('day_id', added.day_id)
+  if (added.notes === null) del = del.is('notes', null)
+  if (added.scheduled_time === null) del = del.is('scheduled_time', null)
+  const { data, error } = await del.select('id')
+  if (error) throw error
+  if (!data || data.length === 0) throw kept
+}
+
 // 複製景點（功能 3）：插在原項目之後。保留來源特性（含 lodging_id → 飯店複本仍帶床標記），
 // 但 lodging_auto=false，住宿編輯重產生時不會刪到這筆手動複本。不複製時間/備註（複本為新的造訪）。
 export async function duplicateItem(source: Item): Promise<Item> {

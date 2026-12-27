@@ -4,6 +4,7 @@
 import type { Item, OpeningPeriod, StoredOpeningHours, Transport } from './types'
 import { formatMin, type EffTime } from './schedule'
 import { tzOffsetMinutes } from './time'
+import { formatDateParen } from './date'
 
 const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -67,6 +68,7 @@ export function computeDayWarnings(
   flightArrivalItemIds: Set<string>, // 當天「航班抵達機場」item（flight 交通的 to_item）
   dayDate?: string | null, // 跨站時間比較的時差修正參考日（處理 DST；同 computeDaySchedule）
   tripTz?: string | null, // 無座標項目的時差退路（同 computeDaySchedule）
+  flights: Transport[] = [], // 本趟航班：機場不在票面日期那天時提醒
 ): Map<string, string[]> {
   const warn = new Map<string, string[]>()
   const atISO = dayDate ? `${dayDate}T12:00` : undefined
@@ -74,6 +76,20 @@ export function computeDayWarnings(
     const arr = warn.get(id) ?? []
     arr.push(msg)
     warn.set(id, arr)
+  }
+
+  // 旅程改期只移動每日行程，票面日期不動：不提醒的話，行程看起來像機票也改好了
+  const inDay = new Set(ordered.map((i) => i.id))
+  for (const f of dayDate ? flights : []) {
+    const no = f.flight_no?.trim() || '航班'
+    const depDate = f.depart_local?.slice(0, 10)
+    const arrDate = f.arrive_local?.slice(0, 10)
+    const depOff = !!depDate && depDate !== dayDate && inDay.has(f.from_item_id)
+    if (depOff) add(f.from_item_id, `${no} 票面是 ${formatDateParen(depDate)} 起飛，請到文件匣核對`)
+    // 起降都在這天時只說一次
+    if (!depOff && arrDate && arrDate !== dayDate && inDay.has(f.to_item_id)) {
+      add(f.to_item_id, `${no} 票面是 ${formatDateParen(arrDate)} 抵達，請到文件匣核對`)
+    }
   }
 
   // 當天最後一個「航班抵達機場」的位置與其落地時刻。

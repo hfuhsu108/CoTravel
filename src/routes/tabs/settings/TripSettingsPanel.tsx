@@ -131,7 +131,7 @@ export default function TripSettingsPanel() {
       setSaved(true)
       setDateHint(
         result.synced
-          ? '每日行程已對應新日期。住宿與機票的日期不會自動更改，如需調整請到文件匣編輯（會自動重排到正確的天）。' +
+          ? '每日行程已對應新日期。住宿與機票的日期不會自動更改，請到文件匣逐筆打開：訂位有改期就改日期，沒改期直接按儲存，行程會排回訂位的那天。' +
               (result.movedToBookmark > 0 ? `已有 ${result.movedToBookmark} 個項目退回書籤。` : '')
           : null,
       )

@@ -1,6 +1,7 @@
 // Google Directions 路線匯入（階段 3 起；功能 2 擴充為多路線可挑 + 大眾運輸轉乘步驟）。
 // 供 TransitDetail 在選 walk/transit/drive 時呼叫，取回多條替代路線（時間/距離/車資/步驟/polyline）。
 // routes / geometry library 由 useMapsLibrary 載入後傳入（已在 APIProvider 內，沿用 PlaceSearch 慣例）。
+import { DateTime } from 'luxon'
 import type { TransitStep } from './types'
 
 // 走 Directions 的三種模式（custom/bike/flight 不經此）
@@ -14,9 +15,8 @@ export interface RouteOption {
   encodedPath: string // google encoded polyline（畫真實路線用）
   steps: TransitStep[] // 步行/搭乘步驟（顯示轉乘與公車號）
   transfers: number // 轉乘次數（搭乘段數 - 1，下限 0）
-  // 以下只有查得到班次的路線才有（日本）
-  clock?: { depart: string; arrive: string } // 當地 HH:MM
-  walk_min?: number // 全程步行分鐘
+  clock?: { depart: string; arrive: string } // 當地 HH:MM；查得到班次的路線才有
+  walk_min?: number // 全程步行分鐘（只有日本班次）
 }
 
 function travelModeOf(mode: DirectionsMode): google.maps.TravelMode {
@@ -77,6 +77,33 @@ function stepOf(step: google.maps.DirectionsStep): TransitStep {
   }
 }
 
+const clockOf = (t: google.maps.Time) => DateTime.fromJSDate(t.value).setZone(t.time_zone).toFormat('HH:mm')
+
+// 把班次時刻寫進步驟，並讓車程從排定的離開時刻起算（含等車），行程上的抵達時間才對得上班次
+// ——與日本班次同一套（lib/japanTransit）。沒有搭車段或 Google 沒給時刻就原樣返回
+function withTimetable(option: RouteOption, route: google.maps.DirectionsRoute, departAt: Date): RouteOption {
+  const start = route.legs[0]?.departure_time
+  const end = route.legs[route.legs.length - 1]?.arrival_time
+  if (!start || !end) return option
+  const raw = route.legs.flatMap((l) => l.steps)
+  const steps = option.steps.map((s, i) => {
+    const ride = raw[i].transit
+    return {
+      ...s,
+      ...(i === 0 ? { depart: clockOf(start) } : {}),
+      ...(i === raw.length - 1 ? { arrive: clockOf(end) } : {}),
+      ...(ride ? { depart: clockOf(ride.departure_time), arrive: clockOf(ride.arrival_time) } : {}),
+    }
+  })
+  const countFrom = Math.min(departAt.getTime(), start.value.getTime())
+  return {
+    ...option,
+    duration_min: Math.max(1, Math.round((end.value.getTime() - countFrom) / 60_000)),
+    steps,
+    clock: { depart: clockOf(start), arrive: clockOf(end) },
+  }
+}
+
 function optionOf(
   route: google.maps.DirectionsRoute,
   geometryLib: google.maps.GeometryLibrary,
@@ -127,6 +154,7 @@ export async function fetchDirectionsRoutes(
   destination: DirEndpoint,
   mode: DirectionsMode,
   departAt?: Date | null,
+  scheduled = false, // departAt 是行程排定的離開時刻（不是沒排時間時代用的 09:00）：才存班次時刻
 ): Promise<RouteOption[]> {
   const service = new routesLib.DirectionsService()
   try {
@@ -139,7 +167,10 @@ export async function fetchDirectionsRoutes(
       // 查無就退成全程步行。Google 不接受過去時刻，呼叫端只傳未來時刻（過去則傳 null）。
       ...(mode === 'transit' && departAt ? { transitOptions: { departureTime: departAt } } : {}),
     })
-    const options = res.routes.map((route) => optionOf(route, geometryLib))
+    const options = res.routes.map((route) => {
+      const option = optionOf(route, geometryLib)
+      return mode === 'transit' && departAt && scheduled ? withTimetable(option, route, departAt) : option
+    })
     // 日本等地 Google 不開放 transit 給第三方時，不一定回 ZERO_RESULTS——常見是回一條「全程步行」
     // 的路線。照列出來使用者只會看到「步行 59 分」，誤以為沒有大眾運輸可搭。視同查無，
     // 讓呼叫端改走內嵌消費版地圖（那邊查得到轉乘）。
