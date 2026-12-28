@@ -8,8 +8,11 @@ import {
   deleteChecklistIfBlank,
   listAllChecklistItems,
   listChecklists,
+  removeCheckedItems,
   removeChecklist,
   setChecklistFlags,
+  uncheckAllItems,
+  updateChecklistItem,
 } from '../../lib/checklists'
 import { logActivity } from '../../lib/activity'
 import { errMessage } from '../../lib/errMessage'
@@ -22,9 +25,10 @@ import { useTabActive } from '../../lib/tabActive'
 import { useBackLayer } from '../../lib/backLayers'
 import ChecklistDetail from '../../components/checklists/ChecklistDetail'
 import CopyToTripSheet from '../../components/checklists/CopyToTripSheet'
-import ChecklistCard from '../../components/checklists/ChecklistCard'
+import ChecklistCard, { PREVIEW_LIMIT } from '../../components/checklists/ChecklistCard'
+import ChecklistOptionsSheet from '../../components/checklists/ChecklistOptionsSheet'
 import { getDraft } from '../../lib/drafts'
-import { isUncreated, keepUncreated } from '../../lib/checklistPending'
+import { isUncreated, keepUncreated, whenCreated } from '../../lib/checklistPending'
 import { useOnline } from '../../lib/useOnline'
 import { formatSyncTime } from '../../lib/date'
 import { getChecklistsSnapshot, saveChecklistsSnapshot } from '../../lib/offline/checklistsCache'
@@ -34,7 +38,7 @@ import UndoBar from '../../components/ui/UndoBar'
 // 顯示離線副本期間，隔多久自動再試一次連線（連著 Wi-Fi 卻沒網路時不會有 online 事件）
 const RETRY_EVERY_MS = 20_000
 
-// 清單分頁（Google Keep 式的共編便利貼）：兩欄瀑布流卡片、可上色、可釘選置頂、可封存。
+// 清單分頁：兩欄卡片直接列出內容、可當場打勾；上色、釘選、封存等都在「⋯」。
 // 通知策略：新增/刪除/封存即時記一筆；內容編輯在「離開該清單」時彙總記一筆；
 // 勾選、上色、釘選一律不記（高頻會洗版，靠 Realtime 同步即可）。
 export default function ChecklistsTab() {
@@ -59,6 +63,14 @@ export default function ChecklistsTab() {
   useEffect(() => remember('openChecklist', tripId, openId), [tripId, openId])
   const [copyTarget, setCopyTarget] = useState<Checklist | null>(null)
   const [viewArchived, setViewArchived] = useState(false)
+  const [menuId, setMenuId] = useState<string | null>(null) // 開著「⋯」的那份
+  // 新清單停在標題；從卡片點某一項進來就捲到那一項
+  const [startAt, setStartAt] = useState<'title' | { row: string } | null>(null)
+  function openChecklist(id: string, start: 'title' | { row: string } | null = null) {
+    setStartAt(start)
+    setError(null)
+    setOpenId(id)
+  }
 
   async function loadAll(silent = false) {
     if (!silent) setLoading(true)
@@ -186,7 +198,7 @@ export default function ChecklistsTab() {
       setLists((ls) => [...ls, created])
       createdIdRef.current = created.id
       editCountRef.current = 0
-      setOpenId(created.id)
+      openChecklist(created.id, 'title')
     } catch (e) {
       setError(errMessage(e))
     }
@@ -272,6 +284,66 @@ export default function ChecklistsTab() {
     }
   }
 
+  async function handleColor(list: Checklist, color: string | null) {
+    const set = (c: string | null) => setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, color: c } : l)))
+    set(color)
+    try {
+      await setChecklistFlags(list.id, { color })
+    } catch (e) {
+      set(list.color)
+      setError(errMessage(e))
+    }
+  }
+
+  // 在總覽直接打勾
+  async function handleToggleItem(item: ChecklistItem) {
+    const set = (on: boolean) =>
+      setItems((its) => its.map((i) => (i.id === item.id ? { ...i, is_checked: on } : i)))
+    set(!item.is_checked)
+    if (isUncreated(item.id)) return
+    try {
+      // 剛加完就返回來勾：那一列可能還在建立中
+      if (await whenCreated(item.id)) await updateChecklistItem(item.id, { is_checked: !item.is_checked })
+    } catch (e) {
+      set(item.is_checked)
+      setError(errMessage(e))
+    }
+  }
+
+  // 開著那份時併進離開時的彙總；在總覽操作沒有「離開」可等，直接記
+  function noteEdit(list: Checklist) {
+    editCountRef.current += 1
+    if (openId !== list.id) flushEditActivity(list)
+  }
+
+  async function handleUncheckAll(list: Checklist) {
+    const ids = new Set((itemsByList.get(list.id) ?? []).filter((i) => i.is_checked).map((i) => i.id))
+    const set = (on: boolean) =>
+      setItems((its) => its.map((i) => (ids.has(i.id) ? { ...i, is_checked: on } : i)))
+    set(false)
+    try {
+      await uncheckAllItems(list.id)
+      noteEdit(list)
+    } catch (e) {
+      set(true)
+      setError(errMessage(e))
+    }
+  }
+
+  async function handleRemoveChecked(list: Checklist) {
+    const gone = (itemsByList.get(list.id) ?? []).filter((i) => i.is_checked)
+    if (!window.confirm(`刪除「${listLabel(list)}」已勾選的 ${gone.length} 個項目？無法復原。`)) return
+    const ids = new Set(gone.map((i) => i.id))
+    setItems((its) => its.filter((i) => !ids.has(i.id)))
+    try {
+      await removeCheckedItems(list.id)
+      noteEdit(list)
+    } catch (e) {
+      setItems((its) => [...its.filter((i) => !ids.has(i.id)), ...gone])
+      setError(errMessage(e))
+    }
+  }
+
   async function handleCopy(list: Checklist, targetTripId: string) {
     const listItems = itemsByList.get(list.id) ?? []
     const created = await copyChecklist(list, listItems, targetTripId, meId)
@@ -313,6 +385,35 @@ export default function ChecklistsTab() {
     )
   }
 
+  const menuList = lists.find((l) => l.id === menuId)
+  const sheets = (
+    <>
+      {menuList && (
+        <ChecklistOptionsSheet
+          list={menuList}
+          checkedCount={(itemsByList.get(menuList.id) ?? []).filter((i) => i.is_checked).length}
+          onColor={(c) => void handleColor(menuList, c)}
+          onPin={() => void handleTogglePin(menuList)}
+          onArchive={() => void handleToggleArchive(menuList)}
+          onCopy={() => void handleCopy(menuList, tripId).catch((e) => setError(errMessage(e)))}
+          onCopyToTrip={() => setCopyTarget(menuList)}
+          onUncheckAll={() => void handleUncheckAll(menuList)}
+          onRemoveChecked={() => void handleRemoveChecked(menuList)}
+          onRemove={() => void handleRemoveList(menuList)}
+          onClose={() => setMenuId(null)}
+        />
+      )}
+      {copyTarget && (
+        <CopyToTripSheet
+          currentTripId={tripId}
+          listTitle={listLabel(copyTarget)}
+          onCopy={(target) => handleCopy(copyTarget, target)}
+          onClose={() => setCopyTarget(null)}
+        />
+      )}
+    </>
+  )
+
   // 清單內頁（頁內切換，不另開路由：返回時不會離開分頁、捲動位置也單純）
   if (openList) {
     const openItems = itemsByList.get(openList.id) ?? []
@@ -321,6 +422,7 @@ export default function ChecklistsTab() {
         <ChecklistDetail
           list={openList}
           items={openItems}
+          startAt={startAt}
           onBack={() => void handleBack(openList, itemsByList.get(openList.id) ?? [])}
           onItemsChange={(updater) =>
             setItems((prev) => {
@@ -331,30 +433,24 @@ export default function ChecklistsTab() {
           onListPatched={(patch) =>
             setLists((ls) => ls.map((l) => (l.id === openList.id ? { ...l, ...patch } : l)))
           }
-          onRemoveList={() => void handleRemoveList(openList)}
-          onArchive={() => void handleToggleArchive(openList)}
-          onCopy={() => void handleCopy(openList, tripId).catch((e) => setError(errMessage(e)))}
-          onCopyToTrip={() => setCopyTarget(openList)}
+          onMore={() => setMenuId(openList.id)}
           onEdited={() => {
             editCountRef.current += 1
           }}
         />
-        {copyTarget && (
-          <CopyToTripSheet
-            currentTripId={tripId}
-            listTitle={listLabel(copyTarget)}
-            onCopy={(target) => handleCopy(copyTarget, target)}
-            onClose={() => setCopyTarget(null)}
-          />
+        {error && (
+          <div role="alert" className="flex-none bg-warn-soft px-4 py-2 text-center text-sm text-danger-ink">
+            {error}
+          </div>
         )}
+        {sheets}
       </div>
     )
   }
 
-  const onPin = readOnly ? undefined : handleTogglePin
-  const visible = lists.filter((l) => l.is_archived === viewArchived)
-  const pinned = visible.filter((l) => l.is_pinned)
-  const others = visible.filter((l) => !l.is_pinned)
+  const packed = lists.filter((l) => l.is_archived)
+  const visible = viewArchived ? packed : lists.filter((l) => !l.is_archived)
+  const sorted = [...visible.filter((l) => l.is_pinned), ...visible.filter((l) => !l.is_pinned)]
 
   return (
     <div className="flex h-full flex-col lg:relative lg:mx-auto lg:w-full lg:max-w-[720px]">
@@ -364,33 +460,23 @@ export default function ChecklistsTab() {
       </div>
       {/* appbar：標題 + 封存入口（頭像已在頂列，不重複） */}
       <div className="flex flex-none items-center justify-between gap-2 px-4 pb-[10px]">
-        <div className="flex min-w-0 items-center gap-1">
-          {viewArchived && (
-            <button
-              type="button"
-              onClick={() => setViewArchived(false)}
-              aria-label="返回清單"
-              className="tap -ml-2 flex h-9 w-9 flex-none items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
-            >
-              <Icon name="back" size={19} />
-            </button>
-          )}
-          <h1 className="truncate text-2xl font-bold tracking-[-0.02em]">
-            {viewArchived ? '已封存' : '清單'}
-          </h1>
-        </div>
-        <div className="flex flex-none items-center gap-1">
-          {!viewArchived && (
-            <button
-              type="button"
-              onClick={() => setViewArchived(true)}
-              aria-label="已封存的清單"
-              className="tap mr-1 flex h-9 w-9 items-center justify-center rounded-md text-ink-2 active:bg-surface-2"
-            >
-              <Icon name="archive" size={17} />
-            </button>
-          )}
-        </div>
+        <h1 className="truncate text-2xl font-bold tracking-[-0.02em]">{viewArchived ? '已封存' : '清單'}</h1>
+        {(viewArchived || packed.length > 0) && (
+          <button
+            type="button"
+            onClick={() => setViewArchived(!viewArchived)}
+            className="inline-flex h-10 flex-none items-center gap-[7px] rounded-md border border-line bg-surface px-3 text-sm font-bold text-ink-2"
+          >
+            <Icon name={viewArchived ? 'checklist' : 'archive'} size={16} />
+            {viewArchived ? (
+              '回到清單'
+            ) : (
+              <span>
+                已封存 <span className="num">{packed.length}</span>
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -428,38 +514,14 @@ export default function ChecklistsTab() {
               className="py-12"
             />
           )
-        ) : viewArchived ? (
-          <CardGrid
-            lists={visible}
-            itemsByList={itemsByList}
-            onOpen={setOpenId}
-            onTogglePin={onPin}
-          />
         ) : (
-          <>
-            {pinned.length > 0 && (
-              <>
-                <SectionLabel>已釘選</SectionLabel>
-                <CardGrid
-                  lists={pinned}
-                  itemsByList={itemsByList}
-                  onOpen={setOpenId}
-                  onTogglePin={onPin}
-                />
-              </>
-            )}
-            {others.length > 0 && (
-              <>
-                {pinned.length > 0 && <SectionLabel className="mt-4">其他</SectionLabel>}
-                <CardGrid
-                  lists={others}
-                  itemsByList={itemsByList}
-                  onOpen={setOpenId}
-                  onTogglePin={onPin}
-                />
-              </>
-            )}
-          </>
+          <CardGrid
+            lists={sorted}
+            itemsByList={itemsByList}
+            onOpen={(id, row) => openChecklist(id, row ? { row } : null)}
+            onToggle={readOnly ? undefined : (it) => void handleToggleItem(it)}
+            onMore={readOnly ? undefined : setMenuId}
+          />
         )}
       </div>
 
@@ -488,6 +550,7 @@ export default function ChecklistsTab() {
           />
         </div>
       )}
+      {sheets}
     </div>
   )
 }
@@ -521,42 +584,46 @@ function isBlank(list: Checklist, listItems: ChecklistItem[]): boolean {
   return listItems.every((i) => !i.text.trim() && !getDraft(`cl-item:${i.id}`)?.trim())
 }
 
-function SectionLabel({ children, className = '' }: { children: string; className?: string }) {
-  return (
-    <div
-      className={`mb-2 px-1 font-round text-xs font-bold uppercase tracking-[0.14em] text-ink-3 ${className}`}
-    >
-      {children}
-    </div>
-  )
+// 卡片大概多高（不必準，只用來決定放哪一欄）
+function roughHeight(items: ChecklistItem[]): number {
+  const rows = items.filter((i) => i.kind === 'item').length
+  return 95 + Math.min(PREVIEW_LIMIT, rows) * 40 + (items.length - rows) * 25
 }
 
-// 兩欄瀑布流。用 JS 依序把卡片交錯分到兩欄，而不是 CSS multi-column——
-// 後者是「填滿左欄才換右欄」，卡片少的時候會全部疊在左邊，很怪。
+// 兩欄各自往下排：下一張放到目前較短的那欄，才不會一邊空一大塊。
+// 不用 CSS multi-column：它是填滿左欄才換右欄，卡片少時會全部疊在左邊
 function CardGrid({
   lists,
   itemsByList,
   onOpen,
-  onTogglePin,
+  onToggle,
+  onMore,
 }: {
   lists: Checklist[]
   itemsByList: Map<string, ChecklistItem[]>
-  onOpen: (id: string) => void
-  onTogglePin?: (list: Checklist) => void // 離線唯讀時不給
+  onOpen: (id: string, itemId?: string) => void
+  onToggle?: (item: ChecklistItem) => void // 離線唯讀時不給
+  onMore?: (id: string) => void
 }) {
   const cols: Checklist[][] = [[], []]
-  lists.forEach((l, i) => cols[i % 2].push(l))
+  const tall = [0, 0]
+  for (const l of lists) {
+    const n = tall[1] < tall[0] ? 1 : 0
+    cols[n].push(l)
+    tall[n] += roughHeight(itemsByList.get(l.id) ?? [])
+  }
   return (
-    <div className="flex gap-3">
+    <div className="flex items-start gap-[11px]">
       {cols.map((col, i) => (
-        <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
+        <div key={i} data-col className="flex min-w-0 flex-1 flex-col gap-[11px]">
           {col.map((l) => (
             <ChecklistCard
               key={l.id}
               list={l}
               items={itemsByList.get(l.id) ?? []}
-              onOpen={() => onOpen(l.id)}
-              onTogglePin={onTogglePin && (() => onTogglePin(l))}
+              onOpen={(itemId) => onOpen(l.id, itemId)}
+              onToggle={onToggle}
+              onMore={onMore && (() => onMore(l.id))}
             />
           ))}
         </div>

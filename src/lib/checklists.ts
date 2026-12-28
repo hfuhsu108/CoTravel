@@ -128,14 +128,14 @@ export async function insertChecklistItemAt(
   list: Pick<Checklist, 'id' | 'trip_id'>,
   items: ChecklistItem[], // 該清單目前的項目，已依 sort_order 排好
   index: number, // 0..items.length，等於 items.length 即接在最末
-  draft: { id: string; text: string; indent: number },
+  draft: Pick<ChecklistItem, 'id' | 'kind' | 'text' | 'indent'>,
 ): Promise<ChecklistItem> {
   const atEnd = index >= items.length
   const created = await addChecklistItem({
     id: draft.id,
     checklist_id: list.id,
     trip_id: list.trip_id,
-    kind: 'item',
+    kind: draft.kind,
     text: draft.text,
     indent: draft.indent,
     // 中間插入時先與後一列同序，緊接著的全量重排會修正
@@ -151,6 +151,29 @@ export async function insertChecklistItemAt(
     await reorderChecklistItems(next.map((i) => i.id))
   }
   return created
+}
+
+// 一次建立多列（貼上多行）：同一個 insert 送出，要嘛全部成立、要嘛全部沒有。
+// 插在中間時序號由呼叫端接著用 reorderChecklistItems 補正
+export async function insertChecklistRows(rows: ChecklistItem[]): Promise<void> {
+  const { error } = await supabase.from('checklist_items').insert(
+    rows.map((r) => ({
+      id: r.id,
+      checklist_id: r.checklist_id,
+      trip_id: r.trip_id,
+      kind: r.kind,
+      text: r.text,
+      indent: r.indent,
+      sort_order: r.sort_order,
+    })),
+  )
+  if (error) throw error
+}
+
+// 清掉新增後沒填字的列。條件帶 text=''：旅伴剛好填了字的那列不會被刪
+export async function removeBlankItems(ids: string[]): Promise<void> {
+  const { error } = await supabase.from('checklist_items').delete().in('id', ids).eq('text', '')
+  if (error) throw error
 }
 
 export async function updateChecklistItem(

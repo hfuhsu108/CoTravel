@@ -6,6 +6,7 @@ import ClaimPersonSheet from '../components/ClaimPersonSheet'
 import { useAuth } from '../lib/auth'
 import { TripRealtimeProvider } from '../lib/tripRealtime'
 import { TabActiveContext } from '../lib/tabActive'
+import { useTyping } from '../lib/typingMode'
 
 // 四個分頁各自下載：先看到的那頁不必等其他三頁的程式
 const MapTab = lazy(() => import('./tabs/MapTab'))
@@ -78,6 +79,7 @@ const tabs: { to: string; label: string; icon: IconName }[] = [
 export default function TripMain() {
   const { tripId = '' } = useParams()
   const { user, offlineUser } = useAuth()
+  const typing = useTyping()
 
   return (
     // 離線時 user 為 null，退用 offlineUser.id 讓 realtime/頭像仍認得「我」
@@ -87,7 +89,12 @@ export default function TripMain() {
           寬螢幕與手機橫放：左側直立 nav rail + 右側內容（row）。 */}
       <div className="flex h-full flex-col-reverse lg:flex-row land:flex-row land:pl-[env(safe-area-inset-left)] land:pr-[env(safe-area-inset-right)]">
         {/* 分頁導覽：窄=底部列、寬=左側 rail（z 低於地圖浮層/側欄/詳情） */}
-        <nav className="z-10 flex flex-none border-line bg-surface border-t px-[10px] pb-[env(safe-area-inset-bottom)] lg:w-[80px] lg:flex-col lg:gap-1 lg:border-r lg:border-t-0 lg:px-2 lg:pb-4 lg:pt-5 land:w-16 land:flex-col land:gap-0 land:border-r land:border-t-0 land:px-1 land:py-0">
+        <nav
+          // 清單打字時收起底部列；側邊的直式導覽不佔高度，維持顯示
+          className={`z-10 flex-none border-line bg-surface border-t px-[10px] pb-[env(safe-area-inset-bottom)] lg:w-[80px] lg:flex-col lg:gap-1 lg:border-r lg:border-t-0 lg:px-2 lg:pb-4 lg:pt-5 land:w-16 land:flex-col land:gap-0 land:border-r land:border-t-0 land:px-1 land:py-0 ${
+            typing ? 'hidden lg:flex land:flex' : 'flex'
+          }`}
+        >
           {tabs.map((tab) => (
             <NavLink
               key={tab.to}
