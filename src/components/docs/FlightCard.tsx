@@ -7,6 +7,7 @@ import { daysBetween } from '../../lib/date'
 import Icon from '../Icon'
 import { TimelineGrid, TimelineLeg, TimelineStop } from '../ui/Timeline'
 import { BookingCodes } from './BookingRefs'
+import UnplacedFlight from './UnplacedFlight'
 
 interface FlightCardProps {
   flight: FlightView
@@ -19,6 +20,7 @@ interface FlightCardProps {
   onEdit: () => void // 點整張卡＝編輯（刪除在表單最下面）
   onViewTicket: () => void
   onAddTicket?: () => void // 沒連結機票檔時的「加上機票」（行程的航班詳情用）
+  onPlaced?: () => void // 有給才提示「機場沒排進行程」；排回之後通知外層重讀
   onCopy: (code: string) => void
   readOnly?: boolean // 離線：寫入不會成功，點卡片不開編輯
 }
@@ -37,6 +39,7 @@ export default function FlightCard({
   onEdit,
   onViewTicket,
   onAddTicket,
+  onPlaced,
   onCopy,
   readOnly = false,
 }: FlightCardProps) {
@@ -98,6 +101,9 @@ export default function FlightCard({
         <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink">
           航班日期不在旅程日期範圍內
         </div>
+      )}
+      {onPlaced && !readOnly && (
+        <UnplacedFlight flight={flight} tripStart={tripStart} tripEnd={tripEnd} onPlaced={onPlaced} />
       )}
 
       {t.notes && (

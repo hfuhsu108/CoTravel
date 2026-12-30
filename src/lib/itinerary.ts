@@ -285,7 +285,10 @@ export async function removeItem(id: string): Promise<void> {
   if (error) throw error
 }
 
-// 使用者會改到的欄位。背景補上的（照片、類型、營業時間）與順序不算，免得沒人動過卻不給復原
+// 條件走網址，太長的文字放不進去（見 updateItem）；超過就只靠刪除前的比對
+const MAX_FILTER_CHARS = 300
+
+// 使用者會改到的欄位。背景補上的（照片、營業時間、原本空白的類型）與順序不算，免得沒人動過卻不給復原
 const EDITABLE = [
   'day_id', 'status', 'type', 'name', 'alias', 'scheduled_time', 'departure_time', 'stay_minutes',
   'time_slot', 'radius_m', 'tags', 'is_bookmarked', 'notes',
@@ -314,15 +317,20 @@ export async function undoAddedItem(added: Item, candidates: AreaCandidate[] = [
     cs.map((c) => JSON.stringify([c.id, c.name, c.chosen, c.notes ?? null])).sort().join()
   const untouched =
     EDITABLE.every((k) => same(now[k], added[k])) &&
+    (added.place_category === null || now.place_category === added.place_category) &&
     candKey((cands.data ?? []) as AreaCandidate[]) === candKey(candidates) &&
     [docs, from, to, reminders].every((r) => (r.data ?? []).length === 0)
   if (!untouched) throw kept
 
-  // 刪除條件再帶一次最常被改的欄位：檢查完到刪除之間旅伴剛好移動或寫備註，也不會誤刪
+  // 刪除條件把同一批欄位再帶一次：檢查完到刪除之間旅伴剛好改了，也不會誤刪
   let del = supabase.from('items').delete().eq('id', id)
-  del = added.day_id === null ? del.is('day_id', null) : del.eq('day_id', added.day_id)
-  if (added.notes === null) del = del.is('notes', null)
-  if (added.scheduled_time === null) del = del.is('scheduled_time', null)
+  for (const k of [...EDITABLE, 'place_category'] as const) {
+    const v = added[k]
+    if (k === 'place_category' && v === null) continue
+    if (Array.isArray(v)) del = del.eq(k, `{${v.map((t) => JSON.stringify(t)).join()}}`)
+    else if (v === null) del = del.is(k, null)
+    else if (typeof v !== 'string' || v.length <= MAX_FILTER_CHARS) del = del.eq(k, v)
+  }
   const { data, error } = await del.select('id')
   if (error) throw error
   if (!data || data.length === 0) throw kept

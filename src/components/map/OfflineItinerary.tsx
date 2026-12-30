@@ -203,6 +203,7 @@ export default function OfflineItinerary({
                     <TransitRow
                       transport={transport}
                       departMin={daySchedule.get(it.id)?.departure ?? null}
+                      ride={daySchedule.get(it.id)?.ride}
                       latestDeparture={daySchedule.get(it.id)?.latestDeparture ?? null}
                       onClick={hasSteps ? () => setOpenTransitId(expanded ? null : transport.id) : undefined}
                       expanded={hasSteps ? expanded : undefined}
@@ -216,6 +217,7 @@ export default function OfflineItinerary({
                         toName={displayName(next)}
                         departMin={ends.depart}
                         arriveMin={ends.arrive}
+                        ride={daySchedule.get(it.id)?.ride ?? null}
                         offline
                       />
                     </div>

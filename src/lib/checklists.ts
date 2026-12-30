@@ -234,6 +234,52 @@ export async function removeChecklistItem(id: string): Promise<void> {
   if (error) throw error
 }
 
+// 條件走網址，太長的文字放不進去；超過就先讀出來比對，不放進條件
+const MAX_FILTER_CHARS = 300
+
+async function readRow(id: string): Promise<ChecklistItem | null> {
+  const { data, error } = await supabase.from('checklist_items').select('*').eq('id', id).maybeSingle()
+  if (error) throw error
+  return data as ChecklistItem | null
+}
+
+// 復原貼上：這一列仍和貼上時一模一樣才刪。比對寫在刪除條件裡，旅伴的修改還沒通知到這裡也擋得住。
+// 回傳留下來的那一列（旅伴改過），刪掉了或早已不在則回 null
+export async function removeIfUntouched(row: ChecklistItem): Promise<ChecklistItem | null> {
+  const long = row.text.length > MAX_FILTER_CHARS
+  if (long) {
+    const now = await readRow(row.id)
+    if (!now || now.text !== row.text) return now
+  }
+  let del = supabase
+    .from('checklist_items')
+    .delete()
+    .eq('id', row.id)
+    .eq('kind', row.kind)
+    .eq('indent', row.indent)
+    .eq('is_checked', row.is_checked)
+  if (!long) del = del.eq('text', row.text)
+  const { data, error } = await del.select('id')
+  if (error) throw error
+  return data && data.length > 0 ? null : readRow(row.id)
+}
+
+// 把文字改回 next，但只在它還是自己寫的那幾個值之一時。旅伴改過就不動，回傳旅伴的字；改成功回 null
+export async function revertText(id: string, mine: string[], next: string): Promise<string | null> {
+  const now = await readRow(id)
+  if (!now) throw new Error('這一項已不在清單上，內容尚未儲存')
+  if (now.text === next) return null
+  if (!mine.includes(now.text)) return now.text
+  let q = supabase.from('checklist_items').update({ text: next }).eq('id', id)
+  if (now.text.length <= MAX_FILTER_CHARS) q = q.eq('text', now.text)
+  const { data, error } = await q.select('id')
+  if (error) throw error
+  if (data && data.length > 0) return null
+  const after = await readRow(id)
+  if (!after) throw new Error('這一項已不在清單上，內容尚未儲存')
+  return after.text
+}
+
 // 批次動作（清單重用的兩個常見需求，對應 Keep 的同名選單項）
 export async function uncheckAllItems(checklistId: string): Promise<void> {
   const { error } = await supabase

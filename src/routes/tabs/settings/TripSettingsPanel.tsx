@@ -4,6 +4,10 @@ import { APIProvider } from '@vis.gl/react-google-maps'
 import { useAuth } from '../../../lib/auth'
 import { deleteTrip, getTripWithMembers, leaveTrip } from '../../../lib/api'
 import { saveTripWithDaySync } from '../../../lib/tripDates'
+import { logActivity } from '../../../lib/activity'
+import { unplacedAirports } from '../../../lib/flightPlacement'
+import { listFlights, type FlightView } from '../../../lib/transports'
+import UnplacedFlight from '../../../components/docs/UnplacedFlight'
 import { env } from '../../../lib/env'
 import { errMessage } from '../../../lib/errMessage'
 import { useTripRealtime } from '../../../lib/tripRealtime'
@@ -31,6 +35,7 @@ export default function TripSettingsPanel() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [dateHint, setDateHint] = useState<string | null>(null) // 改期後的後續提醒
+  const [unplaced, setUnplaced] = useState<FlightView[]>([]) // 改期後有機票、但機場沒排進行程的航班
   const [danger, setDanger] = useState(false) // 危險操作二次確認
 
   // 編輯欄位
@@ -102,6 +107,23 @@ export default function TripSettingsPanel() {
     setSaved(false)
   }
 
+  // 縮短旅程會把機場退回書籤，票面那天卻還在旅程裡（例：只延後出發日，回程日沒變）
+  async function loadUnplaced(range: { start_date: string | null; end_date: string | null }) {
+    try {
+      const flights = await listFlights(tripId)
+      setUnplaced(flights.filter((f) => unplacedAirports(f, range.start_date, range.end_date).length > 0))
+    } catch (e) {
+      // 日期已經存好，不當成儲存失敗；文件頁的航班卡一樣會提示
+      console.warn('[settings] 讀取沒排進行程的航班失敗', e)
+    }
+  }
+
+  function handleFlightPlaced(flight: FlightView) {
+    setUnplaced((prev) => prev.filter((f) => f.transport.id !== flight.transport.id))
+    bumpLocal(['items', 'transports'])
+    logActivity(tripId, meId, 'item_move', `把航班 ${flight.transport.flight_no ?? ''} 的機場排回行程`)
+  }
+
   async function handleSave() {
     if (!name.trim()) {
       setError('請輸入旅程名稱')
@@ -132,9 +154,10 @@ export default function TripSettingsPanel() {
       setDateHint(
         result.synced
           ? '每日行程已對應新日期。住宿與機票的日期不會自動更改，請到文件匣逐筆打開：訂位有改期就改日期，沒改期直接按儲存，行程會排回訂位的那天。' +
-              (result.movedToBookmark > 0 ? `已有 ${result.movedToBookmark} 個項目退回書籤。` : '')
+              (result.movedToBookmark > 0 ? `已有 ${result.movedToBookmark} 個項目退回書籤；其中的機場要按「排回」才會回到行程。` : '')
           : null,
       )
+      if (result.synced) await loadUnplaced(result.trip)
     } catch (e) {
       setError(errMessage(e))
     } finally {
@@ -249,6 +272,16 @@ export default function TripSettingsPanel() {
           {dateHint}
         </p>
       )}
+      {unplaced.map((f) => (
+        <UnplacedFlight
+          key={f.transport.id}
+          flight={f}
+          tripStart={trip.start_date}
+          tripEnd={trip.end_date}
+          showFlightNo
+          onPlaced={() => handleFlightPlaced(f)}
+        />
+      ))}
       {!isOwner && (
         <p className="mb-1 text-sm text-ink-3">只有建立者能修改旅程資料；你可以查看並使用邀請碼。</p>
       )}

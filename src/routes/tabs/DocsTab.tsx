@@ -298,6 +298,28 @@ export default function DocsTab() {
     void reloadFlights()
   }, [transportsTick, reloadFlights])
 
+  // 機場被移出行程、或旅程改期：只重讀航班本身，看機場還在不在行程裡（機票檔沒變，不必跟著重查）
+  const placementTick = ticks.items + ticks.days
+  const firstPlacementTickRef = useRef(true)
+  useEffect(() => {
+    if (firstPlacementTickRef.current) {
+      firstPlacementTickRef.current = false
+      return
+    }
+    let active = true
+    listFlights(tripId)
+      .then((fl) => active && setFlights(fl))
+      .catch((e) => console.warn('[docs] 航班即時刷新失敗', e))
+    return () => {
+      active = false
+    }
+  }, [placementTick, tripId])
+
+  function handleFlightPlaced(flight: FlightView) {
+    notifyItinerary()
+    logActivity(tripId, meId, 'item_move', `把航班 ${flight.transport.flight_no ?? ''} 的機場排回行程`)
+  }
+
   // 刪除航班：只移除 flight 交通段（起訖機場 point 保留）。throw 交給航班表單底部的刪除鈕顯示。
   async function handleDeleteFlight(flight: FlightView) {
     await removeTransport(flight.transport.id)
@@ -818,6 +840,7 @@ export default function DocsTab() {
                           people={people}
                           meId={meId}
                           readOnly={effectiveOffline}
+                          onPlaced={() => handleFlightPlaced(f)}
                           onEdit={() => {
                             setEditingFlight(f)
                             setFlightFormOpen(true)

@@ -144,9 +144,13 @@ export function computeDayWarnings(
         if (arrivalCmp < prevDepHere) {
           add(it.id, `抵達早於上一站離開（${formatMin(prevDepHere)}），時間倒流`)
         } else {
+          const ride = pEff.ride
           const dur = transportByPair.get(`${prev.id}|${it.id}`)?.duration_min
-          if (dur != null && arrivalCmp < prevDepHere + dur) {
-            add(it.id, `交通可能趕不上（最快約 ${formatMin(prevDepHere + dur)} 才到）`)
+          const earliest = ride ? ride.arrive : dur != null ? prevDepHere + dur : null
+          if (ride?.missed) {
+            add(it.id, `趕不上 ${formatMin(ride.board)} 的車，抵達時間要重查班次`)
+          } else if (earliest != null && arrivalCmp < earliest) {
+            add(it.id, `交通可能趕不上（最快約 ${formatMin(earliest)} 才到）`)
           }
         }
       }

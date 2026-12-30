@@ -66,27 +66,6 @@ export function flightDepartMin(t: Transport | null): number | null {
   return t?.mode === 'flight' ? parseHHMM(t.depart_local?.slice(11, 16)) : null
 }
 
-export interface BoardingTimes {
-  leave: number // 最晚幾點要出門（含走到車站）
-  board: number // 第一班車幾點開
-}
-
-// 存下的班次要幾點出門、幾點開車（當天分鐘數）；沒存班次時刻回 null
-export function boardingOf(t: Transport | null): BoardingTimes | null {
-  if (t?.mode !== 'transit' || !t.steps) return null
-  const board = parseHHMM(t.steps.find((s) => s.mode === 'transit')?.depart)
-  const leave = parseHHMM(t.steps[0]?.depart)
-  return board != null && leave != null ? { leave, board } : null
-}
-
-// 排定的離開時刻趕不趕得上存下的班次。班次只存時刻不存日期，跨午夜的靠兩者差距判斷：
-// 23:50 離開搭 00:10 的車＝趕得上；00:10 離開搭 23:50 的車＝錯過
-export function missesBoarding(departMin: number | null | undefined, ride: BoardingTimes): boolean {
-  if (departMin == null) return false
-  const late = (((departMin % 1440) + 1440) % 1440) - ride.leave
-  return (late > 0 && late <= 720) || late < -1080
-}
-
 // 車程分鐘；航班沒存時數時用兩地時刻與時區推算（與機票卡同一套）
 export function transportMinutes(t: Transport): number | null {
   if (t.duration_min != null) return t.duration_min

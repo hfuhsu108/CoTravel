@@ -27,9 +27,11 @@ import {
   mergeChecklistItem,
   removeBlankItems,
   removeChecklistItem,
+  removeIfUntouched,
   renameChecklist,
   reorderChecklistItems,
   restoreChecklistItem,
+  revertText,
   splitChecklistItem,
   updateChecklistItem,
 } from '../../lib/checklists'
@@ -165,11 +167,14 @@ export default function ChecklistDetail({
 
   // ---- 復原 ----
   // 刪除、移動、貼上都先生效，底部給幾秒反悔；不彈確認框（連續整理時太煩）
-  const [undo, setUndo] = useState<{ n: number; message: string; run: () => void } | null>(null)
+  const [undo, setUndo] = useState<{ n: number; message: string; run?: () => void } | null>(null)
   const undoSeq = useRef(0)
   const dismissUndo = useCallback(() => setUndo(null), [])
   function showUndo(message: string, run: () => void) {
     setUndo({ n: ++undoSeq.current, message, run })
+  }
+  function showNotice(message: string) {
+    setUndo({ n: ++undoSeq.current, message })
   }
 
   // ---- 標題：打字即存 ----
@@ -614,34 +619,100 @@ export default function ChecklistDetail({
     void handleSaveText(item, lines[0], savedText)
     if (rows.length === 0) return
     void createRows(rows, items.findIndex((i) => i.id === item.id) + 1)
-    showUndo(`已貼上 ${lines.length} 項`, () => void handleUndoPaste(item, rows, before))
+    showUndo(`已貼上 ${lines.length} 項`, () => void handleUndoPaste(item, rows, lines[0], before, savedText))
   }
-  async function handleUndoPaste(item: ChecklistItem, rows: ChecklistItem[], before: string) {
-    const ids = new Set(rows.map((r) => r.id))
-    const gone = itemsRef.current.filter((i) => ids.has(i.id))
+  // 只收回貼上後沒人動過的列。旅伴（或自己）改過字、勾選、縮排的留著並告知，不跟著一起消失
+  async function handleUndoPaste(
+    item: ChecklistItem,
+    rows: ChecklistItem[],
+    first: string,
+    before: string,
+    savedText: string,
+  ) {
+    const pasted = new Map(rows.map((r) => [r.id, r]))
+    const here = itemsRef.current.filter((i) => pasted.has(i.id))
+    const gone = here.filter((i) => {
+      const r = pasted.get(i.id)
+      const text = getDraft(itemDraftKey(i.id)) ?? i.text
+      return text === r?.text && i.indent === r.indent && i.kind === r.kind && i.is_checked === r.is_checked
+    })
+    const ids = new Set(gone.map((g) => g.id))
     const active = activeRow.current
     if (active && ids.has(active.id)) active.cancel()
     for (const g of gone) removedIds.current.add(g.id)
     onItemsChange((prev) => prev.filter((p) => !ids.has(p.id)))
-    const base = itemsRef.current.find((i) => i.id === item.id)
-    if (base) {
-      const key = itemDraftKey(base.id)
-      // 游標還在這一列時，列不會自己換成新的字，要直接改它
-      if (active?.id === base.id) {
-        active.cancel()
-        active.setText(before)
-      }
-      setDraftStore(key, before)
-      void handleSaveText(base, before, getConfirmed(key) ?? base.text)
-      setFocusReq({ id: base.id, caret: before.length })
+    const bringBack = (back: ChecklistItem[]) => {
+      for (const b of back) removedIds.current.delete(b.id)
+      onItemsChange((prev) =>
+        [...prev.filter((p) => !back.some((b) => b.id === p.id)), ...back].sort((a, b) => a.sort_order - b.sort_order),
+      )
     }
+    const [firstKept, left] = await Promise.all([
+      revertFirstLine(item.id, first, before, savedText),
+      Promise.all(
+        gone.map(async (g) => {
+          try {
+            if (isUncreated(g.id)) markUncreated(g.id, false)
+            else if (await whenCreated(g.id)) {
+              const changed = await removeIfUntouched({ ...g, text: pasted.get(g.id)?.text ?? g.text })
+              if (changed) return changed
+            }
+            clearDraft(itemDraftKey(g.id))
+            return null
+          } catch (e) {
+            bringBack([g])
+            setError(errMessage(e))
+            return null
+          }
+        }),
+      ),
+    ])
+    const changed = left.filter((r) => r !== null)
+    if (changed.length > 0) bringBack(changed)
+    const kept = here.length - gone.length + changed.length + (firstKept ? 1 : 0)
+    if (kept > 0) showNotice(`有 ${kept} 項貼上後改過，保留下來`)
+  }
+
+  // 貼上時第一行蓋在原本那一列上，復原要改回原字；旅伴改過那一列就不蓋。回傳 true＝保留旅伴的字
+  async function revertFirstLine(id: string, first: string, before: string, savedText: string): Promise<boolean> {
+    const base = itemsRef.current.find((i) => i.id === id)
+    if (!base) return false
+    const key = itemDraftKey(id)
+    if ((getDraft(key) ?? base.text) !== first) return first !== before
+    const show = (text: string) => {
+      // 游標還在這一列時，列不會自己換成新的字，要直接改它
+      if (activeRow.current?.id === id) {
+        activeRow.current.cancel()
+        activeRow.current.setText(text)
+      }
+      onItemsChange((prev) => prev.map((p) => (p.id === id ? { ...p, text } : p)))
+    }
+    setFocusReq({ id, caret: before.length })
+    if (isUncreated(id)) {
+      setDraftStore(key, before)
+      show(before)
+      return false
+    }
+    const seq = (saveSeq.current.get(id) ?? 0) + 1
+    saveSeq.current.set(id, seq)
+    show(before)
+    let theirs: string | null = null
     try {
-      await Promise.all(gone.map((g) => removeItem(g.id)))
-      for (const g of gone) clearDraft(itemDraftKey(g.id))
+      // 排進這一列的寫入佇列：貼上時那筆存檔先落地，比對才準；它若沒送成，資料庫還是貼上前的字
+      await saveWithDraft(key, before, async () => {
+        if (await whenCreated(id)) theirs = await revertText(id, [first, savedText], before)
+      })
+      if (saveSeq.current.get(id) !== seq) return false
+      clearErrorFor(key)
+      if (theirs === null) return false
+      show(theirs)
+      return true
     } catch (e) {
-      for (const g of gone) removedIds.current.delete(g.id)
-      onItemsChange((prev) => [...prev.filter((p) => !ids.has(p.id)), ...gone].sort((a, b) => a.sort_order - b.sort_order))
-      setError(errMessage(e))
+      if (saveSeq.current.get(id) === seq && !removedIds.current.has(id)) {
+        show(getConfirmed(key) ?? first)
+        setError(errMessage(e), key)
+      }
+      return false
     }
   }
 
@@ -923,10 +994,13 @@ export default function ChecklistDetail({
             <UndoBar
               key={undo.n}
               message={undo.message}
-              onUndo={() => {
-                setUndo(null)
-                undo.run()
-              }}
+              onUndo={
+                undo.run &&
+                (() => {
+                  setUndo(null)
+                  undo.run?.()
+                })
+              }
               onDismiss={dismissUndo}
             />
           </div>

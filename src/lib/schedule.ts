@@ -13,6 +13,17 @@ export interface EffTime {
   departureManual: boolean
   stayDefault: boolean // 停留用了「未設定→預設 1 小時」（功能：以 1 小時為預設計算）
   latestDeparture: number | null // 為趕上下一站手填抵達，本站最晚離開時刻（反推；無約束則 null）
+  ride: Ride | null // 從本站去下一站要搭的班次；沒存班次時刻則 null
+}
+
+// 存下的那班車，換算成行程當天的分鐘數（可能 <0 或 >1440）。行程、詳情、離線與警示都用這一份
+export interface Ride {
+  leave: number // 最晚幾點要出門（含走到車站）
+  board: number // 第一班車幾點開
+  arrive: number // 幾點到下一站（下一站當地時間）
+  missed: boolean // 排定的離開時刻趕不上這班車：不知道下一班幾點，抵達時間未知
+  minutes: number | null // 從排定離開到抵達（含等車）；趕不上或沒排時間＝查詢當時存的車程
+  early: number // 比查班次時早幾分鐘離開（多出來的都在等車）
 }
 
 // 'HH:MM[:SS]' → 分鐘；無效回 null
@@ -27,6 +38,39 @@ export function formatMin(min: number | null | undefined): string {
   if (min == null || !Number.isFinite(min)) return ''
   const v = ((Math.round(min) % 1440) + 1440) % 1440
   return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`
+}
+
+const clockMin = (n: number) => ((n % 1440) + 1440) % 1440
+const SAME_NIGHT_MIN = 180
+
+// 步驟只存時刻不存日期，要判斷那班車是哪一天的：抵達時刻減車程＝查班次時排定的離開時刻，
+// 以它和現在排定的離開時刻相比。相差 3 小時內視為同一晚（跨午夜也算）；差更多就當作行程那天的時刻，
+// 寧可說趕不上、請使用者重查，也不把早上已開走的車說成還趕得上（Codex 2026-12-29）
+export function rideOf(t: Transport | null | undefined, departure: number | null, tzShift = 0): Ride | null {
+  if (t?.mode !== 'transit' || !t.steps) return null
+  const leave = parseHHMM(t.steps[0]?.depart)
+  const board = parseHHMM(t.steps.find((s) => s.mode === 'transit')?.depart)
+  const arrive = parseHHMM(t.steps[t.steps.length - 1]?.arrive)
+  if (leave == null || board == null || arrive == null) return null
+
+  const travel = clockMin(arrive - tzShift - leave)
+  const asked = clockMin(arrive - tzShift - (t.duration_min ?? travel))
+  // 車程四捨五入可能讓 asked 比 leave 晚 1 分，那不是隔天
+  const leaveOnDay = asked > leave + 5 ? leave + 1440 : leave
+  let day = 0
+  if (departure != null) {
+    for (const d of [-1, 0, 1, 2]) if (Math.abs(asked + d * 1440 - departure) <= SAME_NIGHT_MIN) day = d
+  }
+  const from = leaveOnDay + day * 1440
+  const missed = departure != null && departure > from
+  return {
+    leave: from,
+    board: from + clockMin(board - leave),
+    arrive: from + travel + tzShift,
+    missed,
+    minutes: departure != null && !missed ? from + travel - departure : t.duration_min,
+    early: departure != null && !missed ? Math.max(0, asked + day * 1440 - departure) : 0,
+  }
 }
 
 export const DEFAULT_STAY_MIN = 60 // 未設定停留時的預設值（功能：以 1 小時為預設進行計算）
@@ -62,10 +106,18 @@ export function computeDaySchedule(
     let departure = dManual
     let stayDefault = false
 
-    // 跨站串接：抵達空 → 上站離開 + 交通分鐘 +（下站時區 − 上站時區）的時差
-    if (arrival == null && prev && prev.departure != null) {
-      const dur: number | null | undefined = transportByPair.get(`${prev.id}|${item.id}`)?.duration_min
-      if (dur != null) arrival = prev.departure + dur + tzDiff(prev.tz, item.timezone)
+    // 跨站串接：抵達空 → 上站離開 + 交通分鐘 +（下站時區 − 上站時區）的時差。
+    // 有存班次就照那班車的抵達時刻：早點出門車不會早到，晚一點但趕得上也不會晚到；趕不上則不推測
+    if (prev) {
+      const t: Transport | undefined = transportByPair.get(`${prev.id}|${item.id}`)
+      const shift = tzDiff(prev.tz, item.timezone)
+      const ride = rideOf(t, prev.departure, shift)
+      const prevEff = out.get(prev.id)
+      if (prevEff) prevEff.ride = ride
+      if (arrival == null && prev.departure != null) {
+        if (ride) arrival = ride.missed ? null : ride.arrive
+        else if (t?.duration_min != null) arrival = prev.departure + t.duration_min + shift
+      }
     }
 
     // 跨午夜修正：串接後抵達可能已跨日（>=1440），手填離開/抵達只有 0–1439 的牆鐘值。
@@ -102,6 +154,7 @@ export function computeDaySchedule(
       departureManual: dManual != null,
       stayDefault,
       latestDeparture: null,
+      ride: null,
     })
     prev = { id: item.id, departure, tz: item.timezone }
   }
@@ -113,10 +166,11 @@ export function computeDaySchedule(
     const next = ordered[i + 1]
     const nextEff = out.get(next.id)
     if (!nextEff?.arrivalManual || nextEff.arrival == null) continue
-    const dur = transportByPair.get(`${cur.id}|${next.id}`)?.duration_min
-    if (dur == null) continue
     const curEff = out.get(cur.id)
-    if (curEff) curEff.latestDeparture = nextEff.arrival - dur - tzDiff(cur.timezone, next.timezone)
+    const dur = transportByPair.get(`${cur.id}|${next.id}`)?.duration_min
+    // 有班次的最晚出發看那班車（ride.leave），用車程反推的時刻沒有車
+    if (!curEff || curEff.ride || dur == null) continue
+    curEff.latestDeparture = nextEff.arrival - dur - tzDiff(cur.timezone, next.timezone)
   }
 
   return out
@@ -129,6 +183,7 @@ export function transitEnds(
   to: EffTime | undefined,
 ): { depart: number | null; arrive: number | null } {
   const depart = from?.departure ?? null
+  if (depart != null && from?.ride) return { depart, arrive: from.ride.missed ? null : from.ride.arrive }
   const arrive =
     depart != null && to?.arrivalManual && to.arrival != null && from?.latestDeparture != null
       ? depart + to.arrival - from.latestDeparture

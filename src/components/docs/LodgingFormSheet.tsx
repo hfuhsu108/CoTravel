@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { APIProvider } from '@vis.gl/react-google-maps'
-import { createLodging, updateLodging } from '../../lib/lodgings'
+import { createLodging, planLodgingUpdate, updateLodging } from '../../lib/lodgings'
 import { uploadDocument, linkDocumentToLodging } from '../../lib/documents'
 import { tryCacheDocument } from '../../lib/documentView'
 import { logActivity } from '../../lib/activity'
@@ -87,6 +87,18 @@ export default function LodgingFormSheet({
     setBusy(true)
     setError(null)
     try {
+      // 會少掉站點（縮短天數、日期在旅程外）就先講清楚少哪幾站、上面有什麼，取消則什麼都不寫
+      const plan = lodging ? await planLodgingUpdate(lodging, { check_in: checkIn, check_out: checkOut }) : null
+      if (
+        plan &&
+        plan.removed.length > 0 &&
+        !window.confirm(
+          `這次修改會移除行程上 ${plan.removed.length} 個飯店站點，無法復原：\n${plan.removedNotes.join('\n')}\n\n確定儲存？`,
+        )
+      ) {
+        setBusy(false)
+        return
+      }
       // 有附訂房單 → 先上傳，拿到 doc_id（doc_id 仍存為「主訂房單」）
       let doc_id: string | null = lodging?.doc_id ?? null
       let uploadedDocId: string | null = null
@@ -109,7 +121,7 @@ export default function LodgingFormSheet({
         doc_id,
       }
       const saved =
-        isEdit && lodging ? await updateLodging(lodging.id, fields) : await createLodging({ trip_id: tripId, ...fields })
+        lodging && plan ? await updateLodging(lodging.id, fields, plan) : await createLodging({ trip_id: tripId, ...fields })
       // 新上傳的訂房單一併連到此住宿（多對多），行程的住宿項目即可動態看到
       let cacheFailed = false
       if (uploadedDocId) {

@@ -10,7 +10,7 @@ import { errMessage } from '../../../lib/errMessage'
 import { env } from '../../../lib/env'
 import { useOnline } from '../../../lib/useOnline'
 import { formatDurationZh, formatInstantZh } from '../../../lib/time'
-import { formatMin, parseHHMM } from '../../../lib/schedule'
+import { formatMin, parseHHMM, type Ride } from '../../../lib/schedule'
 import Icon, { type IconName } from '../../Icon'
 import Field, { inputClassName } from '../../ui/Field'
 import Button from '../../ui/Button'
@@ -18,7 +18,7 @@ import { DurationPanel, PickerTrigger } from '../../ui/DateTimePickers'
 import { TimelineGrid, TimelineLeg, TimelineStop } from '../../ui/Timeline'
 import LinkedDocs from '../../docs/LinkedDocs'
 import DocLinkSheet from '../../docs/DocLinkSheet'
-import { boardingOf, missesBoarding, modeIcon, modeWord, stepIcon, transportLabel, transportMinutes } from '../transitMeta'
+import { modeIcon, modeWord, stepIcon, transportLabel, transportMinutes } from '../transitMeta'
 import RoutePreviewMap from '../RoutePreviewMap'
 import { TransitShell, useTransportDocs } from './TransitShell'
 
@@ -41,6 +41,7 @@ interface TransitDetailProps {
   // 時間軸兩端的時刻（當天分鐘數，跨日可能超過 1440）；行程還沒排時間就是 null
   departMin?: number | null
   arriveMin?: number | null
+  ride?: Ride | null // 存下的班次（排程算好的）
   fromItem: Item
   toItem: Item
   transport: Transport | null // 既有設定（null = 新建）
@@ -92,6 +93,7 @@ export default function TransitDetail({
   departTz = null,
   departMin = null,
   arriveMin = null,
+  ride = null,
   onClose,
   onSave,
   onRemove,
@@ -325,6 +327,7 @@ export default function TransitDetail({
             toName={displayName(toItem)}
             departMin={departMin}
             arriveMin={arriveMin}
+            ride={ride}
           />
           {canRoute && (
             <button
@@ -586,6 +589,7 @@ export function TransitTimeline({
   toName,
   departMin,
   arriveMin,
+  ride,
   offline = false,
 }: {
   offline?: boolean // 離線沒有「換交通方式」可按，改提示連線後再查
@@ -594,17 +598,12 @@ export function TransitTimeline({
   toName: string
   departMin: number | null
   arriveMin: number | null
+  ride: Ride | null
 }) {
-  const minutes = transportMinutes(t)
+  const minutes = ride ? ride.minutes : transportMinutes(t)
   const steps = t.mode === 'transit' && t.steps && t.steps.length > 0 ? t.steps : null
   const dayShift =
     departMin != null && arriveMin != null ? Math.floor(arriveMin / 1440) - Math.floor(departMin / 1440) : 0
-  // 班次是照當時的出發時間查的；之後改了行程時間，晚走會錯過車，早走則還搭得上、但推算的抵達時間不準
-  const ride = boardingOf(t)
-  const missed = ride != null && missesBoarding(departMin, ride)
-  const lastArrive = steps ? parseHHMM(steps[steps.length - 1].arrive) : null
-  const drift = lastArrive != null && arriveMin != null ? (((arriveMin - lastArrive) % 1440) + 1440) % 1440 : 0
-  const shifted = !missed && Math.min(drift, 1440 - drift) > 2
   const recheck = offline ? '連線後請重查' : '請按「換交通方式或路線」重查'
   const summary = [
     ride ? `最晚 ${formatMin(ride.leave)} 出發` : null,
@@ -660,14 +659,15 @@ export function TransitTimeline({
           ))}
         </div>
       )}
-      {ride && missed && (
+      {ride?.missed && (
         <div className="mt-3 rounded-md bg-warn-soft px-3 py-2 text-sm leading-[1.5] text-warn-ink">
           {formatMin(departMin)} 才離開，趕不上 {formatMin(ride.board)} 的車，{recheck}
         </div>
       )}
-      {ride && shifted && (
+      {/* 班次是照當時的出發時間查的；之後改早了，多出來的時間都在等車，可能有更早的班次 */}
+      {ride && ride.early > 2 && (
         <div className="mt-3 rounded-md bg-surface-2 px-3 py-2 text-sm leading-[1.5] text-ink-2">
-          行程時間改過。{formatMin(ride.board)} 的車還趕得上，搭這班是 {formatMin(lastArrive)} 到；想找更早的車，{recheck}
+          行程時間改早了 {formatDurationZh(ride.early)}，但這班車一樣 {formatMin(ride.board)} 開、{formatMin(ride.arrive)} 到；想找更早的車，{recheck}
         </div>
       )}
       {t.mode === 'transit' && !ride && (

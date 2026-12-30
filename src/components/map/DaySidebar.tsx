@@ -286,6 +286,7 @@ export default function DaySidebar({
                       <TransitRow
                         transport={transport}
                         departMin={schedule?.get(it.id)?.departure ?? null}
+                        ride={schedule?.get(it.id)?.ride}
                         latestDeparture={schedule?.get(it.id)?.latestDeparture ?? null}
                         onClick={() => onSelectTransport(it, next, transport)}
                       />

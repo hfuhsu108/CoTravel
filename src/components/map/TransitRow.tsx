@@ -1,13 +1,14 @@
 import type { Transport } from '../../lib/types'
-import { formatMin } from '../../lib/schedule'
+import { formatMin, type Ride } from '../../lib/schedule'
 import Icon from '../Icon'
 import { formatDurationZh } from '../../lib/time'
 import { daysBetween } from '../../lib/date'
-import { boardingOf, missesBoarding, modeWord, transportIcon, transportLabel, transportMinutes } from './transitMeta'
+import { modeWord, transportIcon, transportLabel, transportMinutes } from './transitMeta'
 
 interface TransitRowProps {
   transport: Transport | null // null = 尚未設定這段交通
-  departMin?: number | null // 前一站排定的離開時刻：判斷趕不趕得上存下的班次
+  departMin?: number | null // 前一站排定的離開時刻
+  ride?: Ride | null // 存下的班次（排程算好的）：幾點要出門、趕不趕得上
   latestDeparture?: number | null // 為趕上下一站手填抵達，前一站最晚出發時刻（功能 5）
   // 不傳＝唯讀（離線）：改成純文字列，不放箭頭、不可聚焦；沒設定的段落整列不顯示，
   // 免得看起來能點卻打不開（Codex 2026-12-16）
@@ -32,9 +33,10 @@ function FlightTimes({ transport: t }: { transport: Transport }) {
 
 // 相鄰兩項目間的交通列（畫面 2，對照設計稿 TransitRow）。
 // 左側虛線豎條銜接上下卡；已設定顯示模式＋時間，未設定顯示淡色「加交通」。
-export default function TransitRow({ transport, departMin, latestDeparture, onClick, expanded }: TransitRowProps) {
+export default function TransitRow({ transport, departMin, ride, latestDeparture, onClick, expanded }: TransitRowProps) {
   const configured = transport !== null
-  const minutes = transport ? transportMinutes(transport) : null
+  // 有班次就以那班車為準：用下一站時間反推的「最晚」不知道車已經開走（Codex 2026-12-28）
+  const minutes = ride ? ride.minutes : transport ? transportMinutes(transport) : null
   const time = minutes != null ? formatDurationZh(minutes) : null
   // 大眾運輸首行只寫方式，串起來的路線名移到次行；其他方式的標籤本身就短（航班編號、自訂名稱）
   const label = transport ? transportLabel(transport) : ''
@@ -42,8 +44,6 @@ export default function TransitRow({ transport, departMin, latestDeparture, onCl
   const head = transport?.mode === 'transit' ? word : label
   const route = transport?.mode === 'transit' && label !== word ? label : null
   const isFlight = transport?.mode === 'flight'
-  // 有班次就以那班車為準：用下一站時間反推的「最晚」不知道車已經開走（Codex 2026-12-28）
-  const ride = boardingOf(transport)
   const readOnly = !onClick
   if (readOnly && !configured) return null
   const Root = readOnly ? 'div' : 'button'
@@ -89,7 +89,7 @@ export default function TransitRow({ transport, departMin, latestDeparture, onCl
                 )
               )}
             </span>
-            {ride && missesBoarding(departMin, ride) && (
+            {ride?.missed && (
               <span className="num text-xs font-bold leading-[1.4] text-danger-ink">
                 {formatMin(departMin)} 才離開，趕不上這班車，{expanded === undefined ? '請重查' : '連線後請重查'}
               </span>

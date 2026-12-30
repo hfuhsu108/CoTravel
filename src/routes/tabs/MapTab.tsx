@@ -1650,6 +1650,7 @@ export default function MapTab() {
             transport={editingTransport}
             departMin={transitTimes.depart}
             arriveMin={transitTimes.arrive}
+            ride={daySchedule.get(transitFrom.id)?.ride ?? null}
             departAt={transitDepart?.at ?? null}
             departTz={transitDepart?.tz ?? null}
             onClose={() => setTransitEdit(null)}

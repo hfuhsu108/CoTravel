@@ -15,8 +15,8 @@ export async function listTransports(tripId: string): Promise<Transport[]> {
   return (data ?? []) as Transport[]
 }
 
-// 航班顯示用：機場 item 的精簡欄位（名稱/座標/時區）
-export type AirportRef = Pick<Item, 'id' | 'name' | 'lat' | 'lng' | 'timezone'>
+// 航班顯示用：機場 item 的精簡欄位（名稱/座標/時區；day_id 為 null＝沒排進行程）
+export type AirportRef = Pick<Item, 'id' | 'name' | 'lat' | 'lng' | 'timezone' | 'day_id'>
 
 export interface FlightView {
   transport: Transport
@@ -40,7 +40,7 @@ export async function listFlights(tripId: string): Promise<FlightView[]> {
   const ids = [...new Set(flights.flatMap((f) => [f.from_item_id, f.to_item_id]))]
   const { data: itemRows, error: itemErr } = await supabase
     .from('items')
-    .select('id,name,lat,lng,timezone')
+    .select('id,name,lat,lng,timezone,day_id')
     .in('id', ids)
   if (itemErr) throw itemErr
   const byId = new Map((itemRows ?? []).map((r) => [(r as AirportRef).id, r as AirportRef]))
